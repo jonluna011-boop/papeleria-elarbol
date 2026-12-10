@@ -109,6 +109,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .agotado .photo>img,.agotado .photo>.ico{filter:grayscale(1);opacity:.45}
 .sold{position:absolute;right:8px;bottom:8px;background:var(--bad);color:#fff;font:700 .8rem var(--sans);padding:3px 10px;border-radius:3px}
+.hint{background:none;border:0;padding:4px 0;margin-top:auto;font:500 .8rem var(--sans);color:var(--navy);text-decoration:underline;cursor:pointer;text-align:left}
 .pick{display:grid;gap:6px;width:100%}.picktitle{font-weight:600;font-size:.85rem}
 .prow{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.prow .pname{font-size:.9rem;overflow-wrap:anywhere;min-width:0}
 .prow .qty{gap:3px}.prow .qty input{width:48px;padding:5px 2px}.prow .qty button{width:32px;height:34px}.prow button:disabled{opacity:.35}
@@ -120,7 +121,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
  #catalog .card>p,#top .card>p{display:none}
  #catalog .price,#top .price{font-size:1.2rem}
  #catalog .card .btn,#top .card .btn{align-self:stretch;padding:9px 4px;font-size:.82rem}
- .tag{font-size:.6rem}
+ .tag{font-size:.6rem}.card .hint{font-size:.72rem;text-align:center}
  .card .prow{justify-content:center;gap:2px}.card .picktitle{font-size:.75rem;text-align:center}.card .prow .pname{width:100%;text-align:center;font-size:.8rem}
  .logo img{height:44px}header .wrap{padding-block:6px;gap:4px}nav{gap:0}nav a{padding:4px 7px;font-size:.82rem}
 }
@@ -477,11 +478,11 @@ function agregar(p,box){
  return true;
 }
 function productCard(p){
- const c=el("article","card"+(agotado(p)?" agotado":""),`<div class="photo">${DB?"":'<span class="tag">Producto de ejemplo</span>'}${p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico)}${agotado(p)?'<span class="sold">Agotado</span>':""}</div><h3>${esc(p.nombre)}</h3><p>${esc(p.desc)}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div>${selector(p)}<button class="btn add">Agregar al carrito</button>`);
+ const c=el("article","card"+(agotado(p)?" agotado":""),`<div class="photo">${DB?"":'<span class="tag">Producto de ejemplo</span>'}${p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico)}${agotado(p)?'<span class="sold">Agotado</span>':""}</div><h3>${esc(p.nombre)}</h3><p>${esc(p.desc)}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div>${conColor(p)&&!agotado(p)?'<button type="button" class="hint">Presiona para seleccionar colores</button>':selector(p)+'<button class="btn add">Agregar al carrito</button>'}`);
  const boton=c.querySelector(".btn.add");
  activar(c);
- boton.onclick=()=>agregar(p,c);
- if(agotado(p)){ boton.textContent="Agotado"; boton.disabled=true; }
+ if(boton) boton.onclick=()=>agregar(p,c);
+ if(boton&&agotado(p)){ boton.textContent="Agotado"; boton.disabled=true; }
  const ver=()=>{
   $("#pimg").innerHTML=p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico||"cuaderno");
   $("#pname").textContent=p.nombre; $("#pdesc").textContent=p.desc||""; $("#pprice").textContent=money(p.precio)+" MXN";
@@ -491,6 +492,7 @@ function productCard(p){
   $("#padd").onclick=()=>{ if(agregar(p,box)){ c.querySelectorAll(".prow input").forEach(x=>x.value=conColor(p)||x.disabled?0:1); $("#pview").close(); } };
   $("#pview").showModal();
  };
+ const pista=c.querySelector(".hint"); if(pista) pista.onclick=ver;
  const foto=c.querySelector(".photo");
  foto.tabIndex=0; foto.setAttribute("role","button"); foto.setAttribute("aria-label",`Ver ${p.nombre} en grande`);
  foto.onkeydown=e=>{ if(e.key==="Enter"||e.key===" "){ e.preventDefault(); ver(); } };
