@@ -249,7 +249,25 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script>
+<script type="module">
+  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
+import { getDatabase, ref, set, push, onValue, update, remove } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-database.js";
+import { getAuth } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
+
+const firebaseConfig = {
+  apiKey: "AIzaSyCjfEs_SepUZpAcu_rhhpd7PF-VsgSErl8",
+  authDomain: "papeleria-elarbol.firebaseapp.com",
+  databaseURL: "https://papeleria-elarbol-default-rtdb.firebaseio.com",
+  projectId: "papeleria-elarbol",
+  storageBucket: "papeleria-elarbol.firebasestorage.app",
+  messagingSenderId: "268121888106",
+  appId: "1:268121888106:web:784540ad475d2c74d18113",
+  measurementId: "G-LS9GVCMYC1"
+};
+
+const app = initializeApp(firebaseConfig);
+const db = getDatabase(app);
+const auth = getAuth(app);
 /* ===== DATOS EDITABLES ===== */
 const CONFIG = {
   whatsapp: "524776845158",
