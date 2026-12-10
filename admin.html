@@ -1,0 +1,285 @@
+<!doctype html><html><head><meta charset=utf8><meta name=viewport content="width=device-width,initial-scale=1,viewport-fit=cover"><style>:root{color-scheme:light;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}html{scroll-padding-top:env(safe-area-inset-top,0px)}body{margin:0;padding:0;font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#fff;color:#000}img{max-width:100%}[hidden]:not([hidden=until-found i]){display:none!important}</style></head><body>
+<title>Panel El Árbol</title>
+<meta name="claude:search" content="Panel administrativo de una papelería: pedidos, productos con foto, servicios, descuentos y ventas acumuladas. Azul y blanco.">
+<meta name="claude:viewport-fit-sides" content="cover">
+<style>
+/* Panel: pestañas arriba, una tarea por pestaña; azul del logo */
+:root{color-scheme:light;--blue:#0b1b8c;--soft:#eef2ff;--bg:#f6f8ff;--card:#fff;--ink:#14204a;--mute:#565e7e;--line:#d5def7;--bad:#b3261e;--ok:#1c7a49;--font:system-ui,-apple-system,"Segoe UI",sans-serif}
+*{box-sizing:border-box}body{background:var(--bg);color:var(--ink);font:15px/1.5 var(--font)}
+.wrap{max-width:1080px;margin:0 auto;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));padding-block:16px}
+h1,h2,h3{color:var(--blue);margin:0;line-height:1.2}h1{font-size:1.4rem}h2{font-size:1.25rem;margin-bottom:12px}h3{font-size:1.05rem}
+header{background:var(--card);border-bottom:3px solid var(--blue)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.between{justify-content:space-between}
+nav button,.btn{font:600 .92rem var(--font);border:1px solid var(--blue);border-radius:6px;padding:8px 14px;cursor:pointer;background:var(--card);color:var(--blue)}
+nav{margin-top:12px}nav button[aria-pressed="true"],.btn.main{background:var(--blue);color:#fff}
+.btn.del{border-color:var(--bad);color:var(--bad)}
+.badge{background:var(--bad);color:#fff;border-radius:9px;padding:0 6px;font-size:.75rem;margin-left:4px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:16px;display:grid;gap:10px;min-width:0;align-content:start}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
+.stack{display:grid;gap:14px;grid-template-columns:minmax(0,1fr)}
+label{display:grid;gap:4px;font-weight:600;font-size:.85rem;min-width:0}
+label.check{display:flex;align-items:center;gap:8px}
+input,select,textarea{font:inherit;color:var(--ink);background:#fff;border:1px solid #b7c3ea;border-radius:6px;padding:8px 10px;width:100%;min-width:0}
+input[type="checkbox"]{width:18px;height:18px}
+:focus-visible{outline:3px solid #6f86ee;outline-offset:2px}
+.fields{display:grid;gap:12px;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr))}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}th,td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line)}
+td input{min-width:70px}
+.note{color:var(--mute);font-size:.85rem;margin:0}.big{font-size:1.6rem;font-weight:700;color:var(--blue);font-variant-numeric:tabular-nums}
+.thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;background:var(--soft);flex:none;display:grid;place-items:center;color:var(--mute);font-size:.7rem}
+.demo{background:#fff6d6;border:1px solid #d9b84c;border-radius:6px;padding:10px 12px;margin:0 0 14px}
+#toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--blue);color:#fff;padding:10px 16px;border-radius:6px;max-width:90vw;z-index:5}
+</style>
+
+<header><div class="wrap">
+  <div class="row between"><h1>Panel · Papelería El Árbol</h1><button class="btn" id="logout" hidden>Cerrar sesión</button></div>
+  <nav class="row" id="tabs" hidden></nav>
+</div></header>
+<div class="wrap">
+  <p class="demo" id="demo" hidden><b>Modo de demostración.</b> Los datos son de ejemplo y se quedan en este navegador. Conecta Firebase para usar los tuyos.</p>
+  <form class="card" id="login" hidden style="max-width:380px;margin:auto">
+    <h2>Acceso del administrador</h2>
+    <label>Usuario (correo registrado en Firebase)<input id="user" autocomplete="username"></label>
+    <label>Contraseña<input id="pass" type="password" autocomplete="current-password"></label>
+    <button class="btn main" type="button" id="enter">Entrar</button>
+    <p class="note" id="loginmsg" role="alert"></p>
+  </form>
+  <main id="main"></main>
+</div>
+<div id="toast" role="status" hidden></div>
+
+<script>
+const $=s=>document.querySelector(s);
+const esc=t=>String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const money=n=>(+n||0).toLocaleString("es-MX",{style:"currency",currency:"MXN"});
+const el=(tag,cls,html)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(html!=null)e.innerHTML=html;return e};
+let tt;function toast(t){const b=$("#toast");b.textContent=t;b.hidden=false;clearTimeout(tt);tt=setTimeout(()=>b.hidden=true,3000)}
+const fail=e=>{console.error(e);toast("No se pudo guardar. Revisa tu conexión y las reglas de Firebase.")};
+// borrar pide un segundo toque
+function danger(btn,fn){let armed=false;btn.onclick=()=>{if(armed)return fn();armed=true;const t=btn.textContent;btn.textContent="Toca otra vez";setTimeout(()=>{armed=false;btn.textContent=t},3000)}}
+
+const data={pedidos:[],productos:[],servicios:[],descuentos:{lista:[{desde:30,pct:5},{desde:60,pct:10}],servicios:[{desde:50,pct:5},{desde:100,pct:10},{desde:500,pct:15}]}};
+const op=l=>l.map(([n,p])=>({n,p}));
+const SEMILLA={
+ productos:[["Cuaderno profesional","Escolar",45,"100 hojas, cuadro grande.",true],["Caja de colores (24)","Escolar",89,"Colores largos y resistentes.",true],["Juego de plumas (10)","Escolar",55,"Tinta azul, negra y roja."],["Paquete de hojas carta","Oficina",125,"500 hojas blancas.",true],["Engrapadora metálica","Oficina",98,"Para uso diario en escritorio."],["Folders carta (25)","Oficina",68,"Color crema, media ceja."],["Set de acuarelas","Arte",145,"18 tonos con pincel.",true],["Bloc de dibujo","Arte",75,"30 hojas de papel grueso."],["Libreta de pasta dura","Regalos",160,"Con listón separador."],["Bolsa y papel de regalo","Regalos",35,"Diseños surtidos."]].map(([nombre,cat,precio,desc,top],i)=>({id:"ej"+i,nombre,cat,precio,desc,top:!!top,activo:true,foto:"",ico:"cuaderno"})),
+ servicios:[
+ {id:"impresiones",nombre:"Impresiones",icono:"impresora",desc:"Blanco y negro o color.",etiqueta:"Tipo de impresión",caras:true,dcto:true,opciones:op([["Carta B/N",2],["Carta color",7],["Oficio B/N",2.5],["Oficio color",8],["Doble carta color",14]])},
+ {id:"copias",nombre:"Copias",icono:"copias",desc:"Copias sueltas o juegos completos.",etiqueta:"Tipo de copia",caras:true,dcto:true,opciones:op([["Carta B/N",1],["Carta color",5],["Oficio B/N",1.5],["Oficio color",6]])},
+ {id:"engargolado",nombre:"Engargolado",icono:"cuaderno",desc:"Tareas, manuales y reportes.",etiqueta:"Grosor",opciones:op([["Hasta 50 hojas",25],["51 a 150 hojas",35],["151 a 300 hojas",50]])},
+ {id:"enmicado",nombre:"Enmicado",icono:"enmicado",desc:"Credenciales y certificados.",etiqueta:"Tamaño",opciones:op([["Credencial",10],["Carta",18],["Oficio",22]])},
+ {id:"personal",nombre:"Papelería personalizada",icono:"personal",desc:"Tarjetas, invitaciones y etiquetas.",etiqueta:"Artículo",dcto:true,opciones:op([["Tarjetas de presentación",2],["Invitaciones",12],["Planilla de etiquetas",25]])},
+ {id:"surtido",nombre:"Surtido a empresas",icono:"empresa",desc:"Listas de útiles e insumos.",etiqueta:"Producto",dcto:true,usaProductos:true,opciones:[]}
+ ].map((x,i)=>({...x,orden:i,activo:true}))
+};
+
+/* ---------- base de datos: Firebase o demostración ---------- */
+let store, tab="pedidos";
+const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+function demoStore(){
+ let saved=null; try{saved=JSON.parse(localStorage.getItem("arbol-panel"))}catch(e){}
+ Object.assign(data,saved||{...structuredClone(SEMILLA),pedidos:[
+  {id:"d1",folio:"P-EJEMPLO1",tipo:"Pedido",estado:"nuevo",creado:Date.now(),descuento:5,cliente:{nombre:"Cliente de ejemplo",tel:"4770000000"},items:[{nombre:"Cuaderno profesional",cant:20,precio:45,pct:0},{nombre:"Caja de colores (24)",cant:10,precio:89,pct:0}],detalles:"Lista de útiles de ejemplo",archivo:""},
+  {id:"d2",folio:"C-EJEMPLO2",tipo:"Cotización",estado:"entregado",creado:Date.now()-864e5,entregado:Date.now(),descuento:0,cliente:{nombre:"Escuela de ejemplo",tel:"4770000000"},items:[{nombre:"Copias (Carta B/N)",cant:200,precio:1,pct:10}],detalles:"",archivo:""}]});
+ const keep=()=>{try{localStorage.setItem("arbol-panel",JSON.stringify(data))}catch(e){}render()};
+ return {
+  async save(col,id,doc){if(col==="ajustes"){data.descuentos=doc}else{const i=data[col].findIndex(x=>x.id===id);if(i<0)data[col].push({...doc,id:id||newId()});else data[col][i]={...data[col][i],...doc}}keep()},
+  async remove(col,id){data[col]=data[col].filter(x=>x.id!==id);keep()}
+ };
+}
+function fireStore(db){
+ return {
+  save(col,id,doc){const c=db.collection(col);return col==="ajustes"?c.doc(id).set(doc):id?c.doc(id).set(doc,{merge:true}):c.add(doc)},
+  remove:(col,id)=>db.collection(col).doc(id).delete()
+ };
+}
+
+/* ---------- vistas ---------- */
+const TABS=[["pedidos","Pedidos"],["productos","Productos"],["servicios","Servicios"],["descuentos","Descuentos"],["ventas","Ventas"]];
+function drawTabs(){
+ const n=$("#tabs");n.textContent="";n.hidden=false;
+ const nuevos=data.pedidos.filter(p=>p.estado==="nuevo").length;
+ for(const [k,t] of TABS){const b=el("button",null,t+(k==="pedidos"&&nuevos?`<span class="badge">${nuevos}</span>`:""));b.setAttribute("aria-pressed",k===tab);b.onclick=()=>{tab=k;editing=null;render(true)};n.append(b)}
+}
+let editing=null, filtro="nuevo", periodo="mes";
+const abiertos={}; // cambios sin guardar de cada pedido
+function render(force){
+ drawTabs();
+ // no borrar lo que se está capturando cuando llegan datos nuevos
+ if(!force&&document.activeElement&&$("#main").contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
+ if(!force&&editing!==null&&(tab==="productos"||tab==="servicios"))return;
+ const m=$("#main");m.textContent="";VIEWS[tab](m);
+}
+const lineTotal=i=>(+i.cant||0)*(+i.precio||0)*(100-(+i.pct||0))/100;
+const orderTotal=o=>Math.round(o.items.reduce((a,i)=>a+lineTotal(i),0)*(100-(+o.descuento||0)))/100;
+
+const VIEWS={
+pedidos(m){
+ const bar=el("div","row between",`<h2>Pedidos y cotizaciones</h2><label>Mostrar<select id="f"><option value="nuevo">Nuevos</option><option value="cotizado">Cotizados</option><option value="entregado">Entregados</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select></label>`);
+ m.append(bar);bar.querySelector("#f").value=filtro;bar.querySelector("#f").onchange=e=>{filtro=e.target.value;render(true)};
+ const list=data.pedidos.filter(p=>!filtro||p.estado===filtro).sort((a,b)=>b.creado-a.creado);
+ const g=el("div","stack");g.style.marginTop="12px";m.append(g);
+ if(!list.length)g.append(el("div","card","No hay pedidos en esta vista."));
+ for(const o of list){
+  const d=abiertos[o.id]||structuredClone({items:o.items||[],descuento:o.descuento||0,estado:o.estado});
+  const link=/^https:\/\//.test(o.archivo||"")?`<a href="${esc(o.archivo)}" target="_blank" rel="noopener">Ver archivo</a>`:esc(o.archivo);
+  const c=el("article","card",`<div class="row between"><h3>${esc(o.tipo)} ${esc(o.folio)}</h3><span class="note">${new Date(o.creado).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"})}</span></div>
+   <div><b>${esc(o.cliente?.nombre)}</b> · ${esc(o.cliente?.tel)}</div>
+   ${o.detalles?`<p class="note">${esc(o.detalles)}</p>`:""}${o.archivo?`<p class="note">Archivo: ${link}</p>`:""}
+   <div class="scroll"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Precio</th><th>Desc. %</th><th>Importe</th></tr></thead><tbody></tbody></table></div>
+   <div class="fields"><label>Descuento al total %<input type="number" min="0" max="100" data-k="descuento" value="${+d.descuento}"></label>
+   <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="entregado">Entregado (vendido)</option><option value="cancelado">Cancelado</option></select></label></div>
+   <div class="big"></div>
+   <div class="row"><button class="btn main">Guardar</button><a class="btn" target="_blank" rel="noopener">Enviar total por WhatsApp</a><button class="btn del">Eliminar</button></div>`);
+  const tb=c.querySelector("tbody"), big=c.querySelector(".big"), a=c.querySelector("a.btn");
+  const refresh=()=>{
+   big.textContent="Total: "+money(orderTotal(d));
+   [...tb.rows].forEach((r,i)=>r.cells[4].textContent=money(lineTotal(d.items[i])));
+   a.href=`https://wa.me/52${String(o.cliente?.tel||"").replace(/\D/g,"").slice(-10)}?text=`+encodeURIComponent(`Hola ${o.cliente?.nombre}, te compartimos tu ${o.tipo.toLowerCase()} ${o.folio} de Papelería El Árbol:\n`+d.items.map(i=>`• ${i.cant} x ${i.nombre}: ${money(lineTotal(i))}`).join("\n")+(+d.descuento?`\nDescuento: ${d.descuento}%`:"")+`\nTotal: ${money(orderTotal(d))}`);
+  };
+  d.items.forEach(it=>{
+   const r=tb.insertRow();r.innerHTML=`<td>${esc(it.nombre)}</td>`+["cant","precio","pct"].map(k=>`<td><input type="number" min="0" step="any" aria-label="${k} de ${esc(it.nombre)}" data-k="${k}" value="${+it[k]||0}"></td>`).join("")+"<td></td>";
+   r.querySelectorAll("input").forEach(x=>x.oninput=()=>{it[x.dataset.k]=Math.max(0,+x.value||0);abiertos[o.id]=d;refresh()});
+  });
+  c.querySelectorAll(".fields [data-k]").forEach(x=>{if(x.tagName==="SELECT")x.value=d.estado;x.oninput=()=>{d[x.dataset.k]=x.tagName==="SELECT"?x.value:Math.min(100,Math.max(0,+x.value||0));abiertos[o.id]=d;refresh()}});
+  c.querySelector(".btn.main").onclick=()=>{
+   const doc={items:d.items,descuento:d.descuento,estado:d.estado,total:orderTotal(d)};
+   if(d.estado==="entregado"&&!o.entregado)doc.entregado=Date.now();
+   delete abiertos[o.id];document.activeElement.blur();
+   store.save("pedidos",o.id,doc).then(()=>{toast("Pedido guardado");render(true)},fail);
+  };
+  danger(c.querySelector(".btn.del"),()=>store.remove("pedidos",o.id).catch(fail));
+  refresh();g.append(c);
+ }
+},
+
+productos(m){
+ const p=data.productos.find(x=>x.id===editing)||{nombre:"",cat:"Escolar",precio:"",desc:"",top:false,activo:true,foto:""};
+ let foto=p.foto||"";
+ const f=el("div","card",`<h2>${editing?"Editar producto":"Agregar producto"}</h2>
+  <div class="fields"><label>Nombre<input id="pn" maxlength="80"></label><label>Categoría<select id="pc"><option>Escolar</option><option>Oficina</option><option>Arte</option><option>Regalos</option></select></label><label>Precio (MXN)<input id="pp" type="number" min="0" step="0.01"></label></div>
+  <label>Descripción<textarea id="pd" rows="2" maxlength="300"></textarea></label>
+  <div class="row"><span id="prev" class="thumb"></span><label style="flex:1">Foto<input id="pf" type="file" accept="image/*"></label></div>
+  <label class="check"><input type="checkbox" id="pt">Destacar en "más vendidos"</label><label class="check"><input type="checkbox" id="pa">Visible en la página</label>
+  <div class="row"><button class="btn main" id="ps">Guardar producto</button><button class="btn" id="px">Limpiar</button></div>`);
+ m.append(f);
+ const q=s=>f.querySelector(s);
+ q("#pn").value=p.nombre;q("#pc").value=p.cat;q("#pp").value=p.precio;q("#pd").value=p.desc;q("#pt").checked=p.top;q("#pa").checked=p.activo!==false;
+ const prev=()=>q("#prev").innerHTML=foto?`<img class="thumb" src="${esc(foto)}" alt="Vista previa">`:"Sin foto";prev();
+ f.addEventListener("input",()=>{if(editing===null)editing=""});
+ // la foto se reduce para que quepa en la base de datos sin costo de almacenamiento
+ q("#pf").onchange=async e=>{const file=e.target.files[0];if(!file)return;if(editing===null)editing="";
+  try{const img=await createImageBitmap(file);const k=Math.min(1,600/Math.max(img.width,img.height));const cv=document.createElement("canvas");cv.width=img.width*k;cv.height=img.height*k;const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);foto=cv.toDataURL("image/jpeg",.72);prev()}
+  catch(err){toast("No se pudo leer la foto. Usa JPG o PNG.")}};
+ q("#px").onclick=()=>{editing=null;render(true)};
+ q("#ps").onclick=()=>{
+  const nombre=q("#pn").value.trim(),precio=+q("#pp").value;
+  if(!nombre||!(precio>0))return toast("Escribe el nombre y un precio mayor a 0.");
+  const id=editing||null;editing=null;
+  store.save("productos",id,{nombre,precio,cat:q("#pc").value,desc:q("#pd").value.trim(),top:q("#pt").checked,activo:q("#pa").checked,foto,ico:p.ico||"cuaderno"}).catch(fail);
+  toast("Producto guardado");render(true);
+ };
+ const g=el("div","grid");g.style.marginTop="14px";m.append(g);
+ if(!data.productos.length){const b=el("button","btn","Cargar productos y servicios de ejemplo");b.onclick=seed;g.append(b)}
+ for(const x of data.productos){
+  const c=el("article","card",`<div class="row">${x.foto?`<img class="thumb" src="${esc(x.foto)}" alt="">`:'<span class="thumb">Sin foto</span>'}<div style="flex:1;min-width:0"><h3>${esc(x.nombre)}</h3><div class="note">${esc(x.cat)}${x.activo===false?" · Oculto":""}</div><b>${money(x.precio)}</b></div></div><p class="note">${esc(x.desc)}</p><div class="row"><button class="btn">Editar</button><button class="btn del">Eliminar</button></div>`);
+  c.querySelector(".btn").onclick=()=>{editing=x.id;render(true);scrollTo(0,0)};
+  danger(c.querySelector(".del"),()=>store.remove("productos",x.id).catch(fail));g.append(c);
+ }
+},
+
+servicios(m){
+ const s=data.servicios.find(x=>x.id===editing)||{nombre:"",desc:"",etiqueta:"Opción",opciones:[{n:"",p:""}],activo:true};
+ const f=el("div","card",`<h2>${editing?"Editar servicio":"Agregar servicio"}</h2>
+  <div class="fields"><label>Nombre<input id="sn" maxlength="60"></label><label>Título de las opciones<input id="se" placeholder="Ej. Tamaño"></label></div>
+  <label>Descripción<textarea id="sd" rows="2" maxlength="300"></textarea></label>
+  <div id="ops" class="stack"></div><button class="btn" id="more" type="button">Agregar opción de precio</button>
+  <label class="check"><input type="checkbox" id="sc">Permite elegir una o dos caras</label><label class="check"><input type="checkbox" id="sv">Aplica descuento por volumen</label><label class="check"><input type="checkbox" id="sa">Visible en la página</label>
+  <div class="row"><button class="btn main" id="ss">Guardar servicio</button><button class="btn" id="sx">Limpiar</button></div>`);
+ m.append(f);const q=x=>f.querySelector(x);
+ q("#sn").value=s.nombre;q("#sd").value=s.desc;q("#se").value=s.etiqueta||"";q("#sc").checked=!!s.caras;q("#sv").checked=!!s.dcto;q("#sa").checked=s.activo!==false;
+ const addOp=(o={n:"",p:""})=>{const r=el("div","row",'<input aria-label="Nombre de la opción" placeholder="Opción" style="flex:2;width:auto"><input aria-label="Precio" type="number" min="0" step="0.01" placeholder="Precio" style="flex:1;width:auto"><button class="btn del" type="button">Quitar</button>');const [n,p]=r.querySelectorAll("input");n.value=o.n;p.value=o.p;r.querySelector("button").onclick=()=>{r.remove();if(editing===null)editing=""};q("#ops").append(r)};
+ if(s.usaProductos){q("#ops").append(el("p","note","Este servicio usa los precios de tus productos."));q("#more").hidden=true}else(s.opciones||[]).forEach(addOp);
+ q("#more").onclick=()=>{addOp();if(editing===null)editing=""};
+ f.addEventListener("input",()=>{if(editing===null)editing=""});
+ q("#sx").onclick=()=>{editing=null;render(true)};
+ q("#ss").onclick=()=>{
+  const nombre=q("#sn").value.trim();
+  const opciones=[...q("#ops").querySelectorAll(".row")].map(r=>{const [n,p]=r.querySelectorAll("input");return{n:n.value.trim(),p:+p.value||0}}).filter(o=>o.n);
+  if(!nombre||(!s.usaProductos&&!opciones.length))return toast("Escribe el nombre y al menos una opción con precio.");
+  const id=editing||null;editing=null;
+  store.save("servicios",id,{nombre,desc:q("#sd").value.trim(),etiqueta:q("#se").value.trim()||"Opción",opciones,caras:q("#sc").checked,dcto:q("#sv").checked,activo:q("#sa").checked,usaProductos:!!s.usaProductos,icono:s.icono||"personal",orden:s.orden??Date.now()}).catch(fail);
+  toast("Servicio guardado");render(true);
+ };
+ const g=el("div","grid");g.style.marginTop="14px";m.append(g);
+ if(!data.servicios.length){const b=el("button","btn","Cargar productos y servicios de ejemplo");b.onclick=seed;g.append(b)}
+ for(const x of [...data.servicios].sort((a,b)=>(a.orden||0)-(b.orden||0))){
+  const c=el("article","card",`<h3>${esc(x.nombre)}</h3><p class="note">${esc(x.desc)}${x.activo===false?" · Oculto":""}</p><div>${x.usaProductos?"Precios de tus productos":(x.opciones||[]).map(o=>`${esc(o.n)}: <b>${money(o.p)}</b>`).join("<br>")}</div><div class="row"><button class="btn">Editar</button><button class="btn del">Eliminar</button></div>`);
+  c.querySelector(".btn").onclick=()=>{editing=x.id;render(true);scrollTo(0,0)};
+  danger(c.querySelector(".del"),()=>store.remove("servicios",x.id).catch(fail));g.append(c);
+ }
+},
+
+descuentos(m){
+ const draft=structuredClone(data.descuentos);
+ m.append(el("h2",null,"Descuentos automáticos"));
+ const g=el("div","grid");m.append(g);
+ for(const [k,t,h] of [["lista","Listas de útiles grandes","Según el total de piezas en el carrito."],["servicios","Servicios por volumen","Según la cantidad de cada servicio cotizado."]]){
+  const c=el("div","card",`<h3>${t}</h3><p class="note">${h}</p><div class="stack"></div><button class="btn">Agregar nivel</button>`);const box=c.querySelector(".stack");
+  const draw=()=>{box.textContent="";(draft[k]||=[]).forEach((d,i)=>{const r=el("div","row",`<label style="flex:1">Desde (piezas)<input type="number" min="1" value="${+d.desde}"></label><label style="flex:1">Descuento %<input type="number" min="0" max="90" value="${+d.pct}"></label><button class="btn del">Quitar</button>`);const [a,b]=r.querySelectorAll("input");a.oninput=()=>d.desde=+a.value;b.oninput=()=>d.pct=Math.min(90,Math.max(0,+b.value));r.querySelector("button").onclick=()=>{draft[k].splice(i,1);draw()};box.append(r)})};
+  c.querySelector(":scope > .btn").onclick=()=>{draft[k].push({desde:100,pct:5});draw()};draw();g.append(c);
+ }
+ const b=el("button","btn main","Guardar descuentos");b.style.marginTop="14px";
+ b.onclick=()=>{for(const k of ["lista","servicios"])draft[k]=draft[k].filter(d=>d.desde>0&&d.pct>0).sort((a,b)=>a.desde-b.desde);document.activeElement.blur();store.save("ajustes","descuentos",draft).then(()=>{toast("Descuentos guardados");render(true)},fail)};
+ m.append(b);
+},
+
+ventas(m){
+ const now=new Date(), ini=new Date(now.getFullYear(),now.getMonth(),now.getDate());
+ if(periodo==="semana")ini.setDate(ini.getDate()-((ini.getDay()+6)%7)); if(periodo==="mes")ini.setDate(1);
+ const v=data.pedidos.filter(p=>p.estado==="entregado"&&(periodo==="todo"||(p.entregado||p.creado)>=ini.getTime()));
+ const acc={};let piezas=0;
+ for(const o of v)for(const i of o.items||[]){const a=acc[i.nombre]||={cant:0,total:0};a.cant+=+i.cant||0;a.total+=lineTotal(i)*(100-(+o.descuento||0))/100;piezas+=+i.cant||0}
+ const bar=el("div","row between",`<h2>Lo que te han comprado</h2><label>Periodo<select><option value="hoy">Hoy</option><option value="semana">Esta semana</option><option value="mes">Este mes</option><option value="todo">Todo</option></select></label>`);
+ m.append(bar);const s=bar.querySelector("select");s.value=periodo;s.onchange=()=>{periodo=s.value;render(true)};
+ const k=el("div","grid",`<div class="card"><span class="note">Total vendido</span><span class="big">${money(v.reduce((a,o)=>a+orderTotal({items:o.items||[],descuento:o.descuento}),0))}</span></div><div class="card"><span class="note">Pedidos entregados</span><span class="big">${v.length}</span></div><div class="card"><span class="note">Piezas vendidas</span><span class="big">${piezas}</span></div>`);
+ k.style.margin="12px 0";m.append(k);
+ const rows=Object.entries(acc).sort((a,b)=>b[1].cant-a[1].cant);
+ m.append(el("div","card",rows.length?`<div class="scroll"><table><thead><tr><th>Producto o servicio</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>${rows.map(([n,a])=>`<tr><td>${esc(n)}</td><td>${a.cant}</td><td>${money(a.total)}</td></tr>`).join("")}</tbody></table></div>`:"Marca un pedido como Entregado para que se sume aquí."));
+}
+};
+
+async function seed(){
+ try{
+  if(!data.productos.length)for(const {id,...p} of SEMILLA.productos)await store.save("productos",id,p);
+  if(!data.servicios.length)for(const {id,...s} of SEMILLA.servicios)await store.save("servicios",id,s);
+  toast("Ejemplos cargados. Edítalos con tus precios.");
+ }catch(e){fail(e)}
+}
+
+/* ---------- arranque ---------- */
+function start(){
+ if(!(window.firebase&&window.FIREBASE_CONFIG)){
+  if(window.FIREBASE_CONFIG){$("#main").textContent="No se pudo cargar Firebase. Revisa tu conexión y recarga.";return}
+  $("#demo").hidden=false;store=demoStore();render(true);return;
+ }
+ firebase.initializeApp(window.FIREBASE_CONFIG);
+ const auth=firebase.auth(),db=firebase.firestore();let stops=[];
+ const login=()=>auth.signInWithEmailAndPassword($("#user").value.trim(),$("#pass").value).catch(()=>$("#loginmsg").textContent="Usuario o contraseña incorrectos.");
+ $("#enter").onclick=login;$("#pass").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();login()}};$("#login").onsubmit=e=>e.preventDefault();
+ $("#logout").onclick=()=>auth.signOut();
+ const out=()=>{stops.forEach(f=>f());stops=[];data.pedidos=[];$("#main").textContent="";$("#tabs").hidden=true;$("#logout").hidden=true;$("#login").hidden=false};
+ auth.onAuthStateChanged(async u=>{
+  out();if(!u)return;
+  const ok=await db.collection("admins").doc(u.uid).get().then(d=>d.exists,()=>false);
+  if(!ok){$("#loginmsg").textContent="Esta cuenta no es administradora. Tu UID es: "+u.uid;return}
+  store=fireStore(db);$("#login").hidden=true;$("#logout").hidden=false;$("#pass").value="";
+  const err=()=>toast("Sin acceso a los datos. Revisa las reglas de Firebase.");
+  for(const col of ["pedidos","productos","servicios"])stops.push(db.collection(col).onSnapshot(q=>{data[col]=q.docs.map(d=>({...d.data(),id:d.id}));render()},err));
+  stops.push(db.collection("ajustes").doc("descuentos").onSnapshot(d=>{if(d.exists)data.descuentos=d.data();if(tab==="descuentos")render()},err));
+  render(true);
+ });
+}
+start();
+</script>
+
+</body></html>
