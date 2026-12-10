@@ -109,7 +109,9 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 .agotado .photo>img,.agotado .photo>.ico{filter:grayscale(1);opacity:.45}
 .sold{position:absolute;right:8px;bottom:8px;background:var(--bad);color:#fff;font:700 .8rem var(--sans);padding:3px 10px;border-radius:3px}
-.card .color{font-size:.8rem}.card .color select{padding:7px 8px}
+.pick{display:grid;gap:6px;width:100%}.picktitle{font-weight:600;font-size:.85rem}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}.prow .pname{font-size:.9rem;overflow-wrap:anywhere;min-width:0}
+.prow .qty{gap:3px}.prow .qty input{width:48px;padding:5px 2px}.prow .qty button{width:32px;height:34px}.prow button:disabled{opacity:.35}
 @media(max-width:620px){
  #catalog,#top{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
  #catalog .card,#top .card{padding:10px;gap:6px}
@@ -119,6 +121,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
  #catalog .price,#top .price{font-size:1.2rem}
  #catalog .card .btn,#top .card .btn{align-self:stretch;padding:9px 4px;font-size:.82rem}
  .tag{font-size:.6rem}
+ .card .prow{justify-content:center;gap:2px}.card .picktitle{font-size:.75rem;text-align:center}.card .prow .pname{width:100%;text-align:center;font-size:.8rem}
  .logo img{height:44px}header .wrap{padding-block:6px;gap:4px}nav{gap:0}nav a{padding:4px 7px;font-size:.82rem}
 }
 /* ---------- temporada navideña ---------- */
@@ -313,7 +316,7 @@ body.navidad #snow{mix-blend-mode:normal;display:block;position:fixed;inset:0;wi
   <p>Los cambios a este aviso se publicarán en este sitio.</p>
   <p><button class="btn" onclick="this.closest('dialog').close()">Cerrar</button></p>
 </dialog>
-<dialog id="pview" aria-labelledby="pname"><button id="pclose" aria-label="Cerrar">×</button><div class="pv"><div class="big" id="pimg"></div><div class="info"><h2 id="pname"></h2><p id="pdesc"></p><div class="price" id="pprice"></div><div id="pcolor"></div><button class="btn" id="padd">Agregar al carrito</button></div></div></dialog>
+<dialog id="pview" aria-labelledby="pname"><button id="pclose" aria-label="Cerrar">×</button><div class="pv"><div class="big" id="pimg"></div><div class="info"><h2 id="pname"></h2><p id="pdesc"></p><div class="price" id="pprice"></div><div id="pcolor" style="width:100%;max-width:260px"></div><button class="btn" id="padd">Agregar al carrito</button></div></div></dialog>
 <div id="toast" role="status" hidden></div>
 
 <script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
@@ -380,7 +383,7 @@ const esc = t => String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">
 const pctPara = (lista,n) => (lista||[]).reduce((m,d)=>n>=d.desde?Math.max(m,d.pct):m,0);
 const wa = t => `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(t)}`;
 let toastT;
-function toast(t){ const b=$("#toast"); b.textContent=t; b.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>b.hidden=true,2800); }
+function toast(t){ const b=$("#toast"), d=$("#pview"); (d.open?d:document.body).append(b); b.textContent=t; b.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>b.hidden=true,2800); }
 
 // decoración navideña automática (1 de diciembre al 6 de enero)
 (()=>{
@@ -443,29 +446,49 @@ function renderCart(){
 }
 
 // productos
-function selectorColor(p){
- if(!conColor(p)) return "";
- return `<label class="color">Color<select><option value="">Elige un color</option>${p.colores.map(x=>`<option value="${esc(x.c)}"${disp(p,x.c)?"":" disabled"}>${esc(x.c)}${disp(p,x.c)?"":" (agotado)"}</option>`).join("")}</select></label>`;
+// un contador por color (o uno solo si el producto no tiene colores)
+function selector(p){
+ if(agotado(p)) return "";
+ const filas=conColor(p)?p.colores.map(x=>x.c):[""];
+ return `<div class="pick">${conColor(p)?'<span class="picktitle">Elige colores y cantidad</span>':""}${filas.map(c=>{
+  const max=disp(p,c), ini=c?0:1, quien=esc(c||p.nombre);
+  return `<div class="prow" data-color="${esc(c)}">${c?`<span class="pname">${esc(c)}${max?"":" (agotado)"}</span>`:'<span class="pname">Cantidad</span>'}<span class="qty"><button type="button" data-d="-1" aria-label="Quitar uno: ${quien}">−</button><input inputmode="numeric" value="${max?ini:0}" data-max="${max}" aria-label="Cantidad: ${quien}"${max?"":" disabled"}><button type="button" data-d="1" aria-label="Agregar uno: ${quien}"${max?"":" disabled"}>+</button></span></div>`;
+ }).join("")}</div>`;
+}
+function activar(box){
+ box.querySelectorAll(".prow").forEach(r=>{
+  const x=r.querySelector("input"), fijar=v=>x.value=Math.max(0,Math.min(Math.floor(v)||0,+x.dataset.max,999));
+  r.querySelectorAll("button").forEach(b=>b.onclick=()=>fijar(+x.value + +b.dataset.d));
+  x.onchange=()=>fijar(+x.value);
+ });
+}
+function agregar(p,box){
+ const pedidos=[...box.querySelectorAll(".prow")].map(r=>({color:r.dataset.color,n:Math.floor(+r.querySelector("input").value)||0})).filter(x=>x.n>0);
+ if(!pedidos.length){ toast(conColor(p)?"Indica cuántas quieres de cada color":"Indica la cantidad"); return false; }
+ let total=0, falto=false;
+ for(const {color,n} of pedidos){
+  const key=color?`${p.id}|${color}`:String(p.id), ya=cart[key]||0, suma=Math.max(0,Math.min(n,disp(p,color)-ya,999-ya));
+  if(suma<n) falto=true;
+  if(suma){ setQty(key,ya+suma); total+=suma; }
+ }
+ if(!total){ toast("Ya tienes en el carrito todas las piezas disponibles"); return false; }
+ toast(`${total} x ${p.nombre} en el carrito${falto?" (solo las disponibles)":""}`);
+ box.querySelectorAll(".prow input").forEach(x=>x.value=conColor(p)||x.disabled?0:1);
+ return true;
 }
 function productCard(p){
- const c=el("article","card"+(agotado(p)?" agotado":""),`<div class="photo">${DB?"":'<span class="tag">Producto de ejemplo</span>'}${p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico)}${agotado(p)?'<span class="sold">Agotado</span>':""}</div><h3>${esc(p.nombre)}</h3><p>${esc(p.desc)}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div>${selectorColor(p)}<button class="btn">Agregar al carrito</button>`);
- const add=sel=>{
-  const color=conColor(p)?sel?.value:"";
-  if(conColor(p)&&!color){ toast("Elige un color"); sel?.focus(); return false; }
-  const key=color?`${p.id}|${color}`:String(p.id), n=cart[key]||0;
-  if(n>=disp(p,color)){ toast("Ya no hay más piezas disponibles"); return false; }
-  setQty(key,n+1); toast(`${p.nombre}${color?` (${color})`:""} agregado al carrito`); return true;
- };
- const boton=c.querySelector(".btn"), sel=c.querySelector("select");
- boton.onclick=()=>add(sel);
+ const c=el("article","card"+(agotado(p)?" agotado":""),`<div class="photo">${DB?"":'<span class="tag">Producto de ejemplo</span>'}${p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico)}${agotado(p)?'<span class="sold">Agotado</span>':""}</div><h3>${esc(p.nombre)}</h3><p>${esc(p.desc)}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div>${selector(p)}<button class="btn add">Agregar al carrito</button>`);
+ const boton=c.querySelector(".btn.add");
+ activar(c);
+ boton.onclick=()=>agregar(p,c);
  if(agotado(p)){ boton.textContent="Agotado"; boton.disabled=true; }
  const ver=()=>{
   $("#pimg").innerHTML=p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico||"cuaderno");
   $("#pname").textContent=p.nombre; $("#pdesc").textContent=p.desc||""; $("#pprice").textContent=money(p.precio)+" MXN";
-  $("#pcolor").innerHTML=selectorColor(p);
-  const s2=$("#pcolor select"); if(s2&&sel) s2.value=sel.value;
+  const box=$("#pcolor"); box.innerHTML=selector(p); activar(box);
+  const antes=c.querySelectorAll(".prow input"); box.querySelectorAll(".prow input").forEach((x,i)=>{ if(antes[i]) x.value=antes[i].value; });
   $("#padd").disabled=agotado(p); $("#padd").textContent=agotado(p)?"Agotado":"Agregar al carrito";
-  $("#padd").onclick=()=>{ if(add(s2)) $("#pview").close(); };
+  $("#padd").onclick=()=>{ if(agregar(p,box)){ c.querySelectorAll(".prow input").forEach(x=>x.value=conColor(p)||x.disabled?0:1); $("#pview").close(); } };
   $("#pview").showModal();
  };
  const foto=c.querySelector(".photo");
