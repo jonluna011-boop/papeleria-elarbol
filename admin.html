@@ -134,9 +134,32 @@ function render(force){
 const lineTotal=i=>(+i.cant||0)*(+i.precio||0)*(100-(+i.pct||0))/100;
 const orderTotal=o=>Math.round(o.items.reduce((a,i)=>a+lineTotal(i),0)*(100-(+o.descuento||0)))/100;
 
+// compara lo que llegó del cliente con el catálogo y los descuentos actuales
+function avisos(o){
+ const out=[], igual=(a,b)=>Math.abs(a-b)<0.011;
+ const tope=(lista,n)=>(lista||[]).reduce((m,t)=>n>=t.desde?Math.max(m,t.pct):m,0);
+ let piezas=0;
+ for(const i of o.items||[]){
+  piezas+=+i.cant||0;
+  let ref=data.productos.find(p=>p.nombre===i.nombre)?.precio;
+  const m=ref===undefined&&/^(.*?) \((.*?)(, ambas caras)?\)$/.exec(i.nombre);
+  if(m){
+   const s=data.servicios.find(x=>x.nombre===m[1]);
+   const base=s&&(s.usaProductos?data.productos.find(p=>p.nombre===m[2])?.precio:(s.opciones||[]).find(q=>q.n===m[2])?.p);
+   if(base!=null&&base!==false) ref=Math.round(base*(m[3]?1.8:1)*100)/100;
+  }
+  if(ref===undefined) out.push(`${i.nombre}: no está en tu catálogo, revisa el precio.`);
+  else if(!igual(ref,+i.precio)) out.push(`${i.nombre}: llegó a ${money(i.precio)} y en tu catálogo cuesta ${money(ref)}.`);
+  if((+i.pct||0)>(o.tipo==="Pedido"?0:tope(data.descuentos.servicios,+i.cant))) out.push(`${i.nombre}: el descuento no coincide con tus reglas.`);
+ }
+ if((+o.descuento||0)>(o.tipo==="Pedido"?tope(data.descuentos.lista,piezas):0)) out.push("El descuento al total no coincide con tus reglas.");
+ if(!igual(+o.total||orderTotal({items:o.items||[],descuento:o.descuento}),orderTotal({items:o.items||[],descuento:o.descuento}))) out.push("El total recibido no coincide con la suma de los conceptos.");
+ return out;
+}
+
 const VIEWS={
 pedidos(m){
- const bar=el("div","row between",`<h2>Pedidos y cotizaciones</h2><label>Mostrar<select id="f"><option value="nuevo">Nuevos</option><option value="cotizado">Cotizados</option><option value="entregado">Entregados</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select></label>`);
+ const bar=el("div","row between",`<h2>Pedidos y cotizaciones</h2><label>Mostrar<select id="f"><option value="nuevo">Nuevos</option><option value="cotizado">Cotizados</option><option value="listo">Listos para recoger</option><option value="entregado">Entregados</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select></label>`);
  m.append(bar);bar.querySelector("#f").value=filtro;bar.querySelector("#f").onchange=e=>{filtro=e.target.value;render(true)};
  const list=data.pedidos.filter(p=>!filtro||p.estado===filtro).sort((a,b)=>b.creado-a.creado);
  const g=el("div","stack");g.style.marginTop="12px";m.append(g);
@@ -147,9 +170,10 @@ pedidos(m){
   const c=el("article","card",`<div class="row between"><h3>${esc(o.tipo)} ${esc(o.folio)}</h3><span class="note">${new Date(o.creado).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"})}</span></div>
    <div><b>${esc(o.cliente?.nombre)}</b> · ${esc(o.cliente?.tel)}</div>
    ${o.detalles?`<p class="note">${esc(o.detalles)}</p>`:""}${o.archivo?`<p class="note">Archivo: ${link}</p>`:""}
+   ${o.estado==="nuevo"&&avisos(o).length?`<div class="demo" style="margin:0"><b>Revisa antes de confirmar:</b><br>${avisos(o).map(esc).join("<br>")}</div>`:""}
    <div class="scroll"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Precio</th><th>Desc. %</th><th>Importe</th></tr></thead><tbody></tbody></table></div>
    <div class="fields"><label>Descuento al total %<input type="number" min="0" max="100" data-k="descuento" value="${+d.descuento}"></label>
-   <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="entregado">Entregado (vendido)</option><option value="cancelado">Cancelado</option></select></label></div>
+   <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="listo">Listo para recoger</option><option value="entregado">Entregado (vendido)</option><option value="cancelado">Cancelado</option></select></label></div>
    <div class="big"></div>
    <div class="row"><button class="btn main">Guardar</button><a class="btn" target="_blank" rel="noopener">Enviar total por WhatsApp</a><button class="btn del">Eliminar</button></div>`);
   const tb=c.querySelector("tbody"), big=c.querySelector(".big"), a=c.querySelector("a.btn");
@@ -166,6 +190,12 @@ pedidos(m){
   c.querySelector(".btn.main").onclick=()=>{
    const doc={items:d.items,descuento:d.descuento,estado:d.estado,total:orderTotal(d)};
    if(d.estado==="entregado"&&!o.entregado)doc.entregado=Date.now();
+   // al marcarlo como listo se abre WhatsApp con el aviso para el cliente
+   if(d.estado==="listo"&&o.estado!=="listo"){
+    const aviso=el("a");aviso.target="_blank";aviso.rel="noopener";
+    aviso.href=`https://wa.me/52${String(o.cliente?.tel||"").replace(/\D/g,"").slice(-10)}?text=`+encodeURIComponent(`Hola ${o.cliente?.nombre}, tu pedido ${o.folio} de Papelería El Árbol está listo. Puedes pasar por él para realizar el pago.\nTotal a pagar: ${money(orderTotal(d))}\nTe esperamos en Joyas de Castillas, Pascal-Kant #222A.`);
+    document.body.append(aviso);aviso.click();aviso.remove();
+   }
    delete abiertos[o.id];document.activeElement.blur();
    store.save("pedidos",o.id,doc).then(()=>{toast("Pedido guardado");render(true)},fail);
   };
