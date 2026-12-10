@@ -80,7 +80,7 @@ const fail=e=>{console.error(e);toast("No se pudo guardar. Revisa tu conexión y
 // borrar pide un segundo toque
 function danger(btn,fn){let armed=false;btn.onclick=()=>{if(armed)return fn();armed=true;const t=btn.textContent;btn.textContent="Toca otra vez";setTimeout(()=>{armed=false;btn.textContent=t},3000)}}
 
-const data={pedidos:[],productos:[],servicios:[],descuentos:{lista:[{desde:30,pct:5},{desde:60,pct:10}],servicios:[{desde:50,pct:5},{desde:100,pct:10},{desde:500,pct:15}]}};
+const data={pedidos:[],productos:[],servicios:[],costos:[],gastos:[],descuentos:{lista:[{desde:30,pct:5},{desde:60,pct:10}],servicios:[{desde:50,pct:5},{desde:100,pct:10},{desde:500,pct:15}]}};
 const op=l=>l.map(([n,p])=>({n,p}));
 const SEMILLA={
  productos:[["Cuaderno profesional","Escolar",45,"100 hojas, cuadro grande.",true],["Caja de colores (24)","Escolar",89,"Colores largos y resistentes.",true],["Juego de plumas (10)","Escolar",55,"Tinta azul, negra y roja."],["Paquete de hojas carta","Oficina",125,"500 hojas blancas.",true],["Engrapadora metálica","Oficina",98,"Para uso diario en escritorio."],["Folders carta (25)","Oficina",68,"Color crema, media ceja."],["Set de acuarelas","Arte",145,"18 tonos con pincel.",true],["Bloc de dibujo","Arte",75,"30 hojas de papel grueso."],["Libreta de pasta dura","Regalos",160,"Con listón separador."],["Bolsa y papel de regalo","Regalos",35,"Diseños surtidos."]].map(([nombre,cat,precio,desc,top],i)=>({id:"ej"+i,nombre,cat,precio,desc,top:!!top,activo:true,foto:"",ico:"cuaderno"})),
@@ -104,16 +104,59 @@ function demoStore(){
   {id:"d2",folio:"C-EJEMPLO2",tipo:"Cotización",estado:"entregado",creado:Date.now()-864e5,entregado:Date.now(),descuento:0,cliente:{nombre:"Escuela de ejemplo",tel:"4770000000"},items:[{nombre:"Copias (Carta B/N)",cant:200,precio:1,pct:10}],detalles:"",archivo:""}]});
  const keep=()=>{try{localStorage.setItem("arbol-panel",JSON.stringify(data))}catch(e){}render()};
  return {
-  async save(col,id,doc){if(col==="ajustes"){data.descuentos=doc}else{const i=data[col].findIndex(x=>x.id===id);if(i<0)data[col].push({...doc,id:id||newId()});else data[col][i]={...data[col][i],...doc}}keep()},
+  async vender(o,doc){
+   const productos=Object.fromEntries(data.productos.map(p=>[p.id,p])), previo=data.pedidos.find(x=>x.id===o.id);
+   const r=aplicarVenta(previo,doc,productos); Object.assign(previo,doc,{descontado:r.descontado}); keep();
+  },
+  async save(col,id,doc){if(col==="ajustes"){data.descuentos=doc}else{const i=data[col].findIndex(x=>x.id===id);if(i<0)data[col].push({...doc,id:id||newId()});else data[col][i]={...data[col][i],...doc}}keep();return {id:id||data[col].at(-1).id}},
   async remove(col,id){data[col]=data[col].filter(x=>x.id!==id);keep()}
  };
 }
 function fireStore(db){
  return {
+  vender(o,doc){
+   const ref=db.collection("pedidos").doc(o.id), ids=idsDe(o,doc);
+   return db.runTransaction(async t=>{
+    const previo=(await t.get(ref)).data(); const productos={};
+    for(const id of new Set([...ids,...(previo.descontado||[]).map(m=>m.pid)])){const d=await t.get(db.collection("productos").doc(id));if(d.exists)productos[id]=d.data()}
+    const r=aplicarVenta(previo,doc,productos);
+    for(const id of r.tocados){const p=productos[id];t.update(db.collection("productos").doc(id),(p.colores||[]).length?{colores:p.colores}:{stock:p.stock})}
+    t.update(ref,{...doc,descontado:r.descontado});
+   });
+  },
   save(col,id,doc){const c=db.collection(col);return col==="ajustes"?c.doc(id).set(doc):id?c.doc(id).set(doc,{merge:true}):c.add(doc)},
   remove:(col,id)=>db.collection(col).doc(id).delete()
  };
 }
+
+/* ---------- inventario ---------- */
+const costoDe=pid=>data.costos.find(c=>c.id===pid)?.costo;
+function productoDe(i){
+ if(i.pid) return {p:data.productos.find(p=>p.id===i.pid),color:i.color||""};
+ let p=data.productos.find(p=>p.nombre===i.nombre); if(p) return {p,color:""};
+ const m=/^(.*) \(([^()]+)\)$/.exec(i.nombre||""); p=m&&data.productos.find(p=>p.nombre===m[1]&&(p.colores||[]).some(c=>c.c===m[2]));
+ return {p,color:p?m[2]:""};
+}
+const disponible=(p,color)=>(p.colores||[]).length?p.colores.find(c=>c.c===color)?.s:p.stock;
+// suma o resta piezas; devuelve cuántas se movieron
+function mover(p,color,n){
+ const o=(p.colores||[]).length?p.colores.find(c=>c.c===color):p, k=(p.colores||[]).length?"s":"stock";
+ if(!o||o[k]==null) return 0;
+ const antes=o[k]; o[k]=Math.max(0,antes+n); return o[k]-antes;
+}
+// devuelve lo descontado antes y descuenta de nuevo si el pedido queda como vendido
+function aplicarVenta(previo,doc,productos){
+ const tocados=new Set();
+ for(const m of previo?.descontado||[]){const p=productos[m.pid];if(p){mover(p,m.color,m.n);tocados.add(m.pid)}}
+ const hecho=[];
+ if(doc.estado==="entregado") for(const i of doc.items){
+  const pid=i.pid||productoDe(i).p?.id, p=pid&&productos[pid]; if(!p) continue;
+  const color=i.pid?i.color||"":productoDe(i).color, n=-mover(p,color,-(+i.cant||0));
+  if(n){hecho.push({pid,color,n});tocados.add(pid)}
+ }
+ return {descontado:hecho,tocados:[...tocados]};
+}
+const idsDe=(o,doc)=>[...new Set([...(o.descontado||[]).map(m=>m.pid),...doc.items.map(i=>i.pid||productoDe(i).p?.id)].filter(Boolean))];
 
 /* ---------- vistas ---------- */
 const TABS=[["pedidos","Pedidos"],["productos","Productos"],["servicios","Servicios"],["descuentos","Descuentos"],["ventas","Ventas"]];
@@ -122,7 +165,8 @@ function drawTabs(){
  const nuevos=data.pedidos.filter(p=>p.estado==="nuevo").length;
  for(const [k,t] of TABS){const b=el("button",null,t+(k==="pedidos"&&nuevos?`<span class="badge">${nuevos}</span>`:""));b.setAttribute("aria-pressed",k===tab);b.onclick=()=>{tab=k;editing=null;render(true)};n.append(b)}
 }
-let editing=null, filtro="nuevo", periodo="mes";
+let editing=null, filtro="nuevo", periodo="mes", busqueda="";
+const plano=t=>String(t??"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const abiertos={}; // cambios sin guardar de cada pedido
 function render(force){
  drawTabs();
@@ -130,6 +174,10 @@ function render(force){
  if(!force&&document.activeElement&&$("#main").contains(document.activeElement)&&/INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName))return;
  if(!force&&editing!==null&&(tab==="productos"||tab==="servicios"))return;
  const m=$("#main");m.textContent="";VIEWS[tab](m);
+}
+function existencias(p){
+ const rojo=t=>`<b style="color:var(--bad)">${t}</b>`, t=n=>n==null?"sin control":n===0?rojo("agotado"):n;
+ return (p.colores||[]).length?p.colores.map(c=>`${esc(c.c)}: ${t(c.s)}`).join(" · "):`Existencias: ${t(p.stock)}`;
 }
 const lineTotal=i=>(+i.cant||0)*(+i.precio||0)*(100-(+i.pct||0))/100;
 const orderTotal=o=>Math.round(o.items.reduce((a,i)=>a+lineTotal(i),0)*(100-(+o.descuento||0)))/100;
@@ -141,7 +189,9 @@ function avisos(o){
  let piezas=0;
  for(const i of o.items||[]){
   piezas+=+i.cant||0;
-  let ref=data.productos.find(p=>p.nombre===i.nombre)?.precio;
+  const {p,color}=productoDe(i); let ref=p?.precio;
+  const quedan=p&&disponible(p,color);
+  if(quedan!=null&&quedan<+i.cant) out.push(`${i.nombre}: pidieron ${i.cant} y solo quedan ${quedan}.`);
   const m=ref===undefined&&/^(.*?) \((.*?)(, ambas caras)?\)$/.exec(i.nombre);
   if(m){
    const s=data.servicios.find(x=>x.nombre===m[1]);
@@ -159,11 +209,23 @@ function avisos(o){
 
 const VIEWS={
 pedidos(m){
- const bar=el("div","row between",`<h2>Pedidos y cotizaciones</h2><label>Mostrar<select id="f"><option value="nuevo">Nuevos</option><option value="cotizado">Cotizados</option><option value="listo">Listos para recoger</option><option value="entregado">Entregados</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select></label>`);
+ const bar=el("div","row between",`<h2>Pedidos y cotizaciones</h2><label>Mostrar<select id="f"><option value="nuevo">Nuevos</option><option value="cotizado">Cotizados</option><option value="listo">Listos para recoger</option><option value="entregado">Vendidos</option><option value="cancelado">Cancelados</option><option value="">Todos</option></select></label>`);
  m.append(bar);bar.querySelector("#f").value=filtro;bar.querySelector("#f").onchange=e=>{filtro=e.target.value;render(true)};
- const list=data.pedidos.filter(p=>!filtro||p.estado===filtro).sort((a,b)=>b.creado-a.creado);
+ const list=[...data.pedidos].sort((a,b)=>b.creado-a.creado);
+ const caja=el("label",null,'Buscar por folio, nombre o teléfono<input id="buscar" type="search" placeholder="Ej. P-GWIIRR o John">');
+ caja.style.marginTop="12px";m.append(caja);
  const g=el("div","stack");g.style.marginTop="12px";m.append(g);
- if(!list.length)g.append(el("div","card","No hay pedidos en esta vista."));
+ const vacio=el("div","card");g.append(vacio);
+ // al buscar se revisan todos los estados; sin búsqueda manda el filtro "Mostrar"
+ const buscar=()=>{
+  const q=plano(busqueda).trim();let n=0;
+  for(const c of g.querySelectorAll("article")){
+   const ver=q?c.dataset.texto.includes(q):(!filtro||c.dataset.estado===filtro);
+   c.hidden=!ver;if(ver)n++;
+  }
+  vacio.hidden=!!n;vacio.textContent=q?"No encontramos ese folio o cliente.":"No hay pedidos en esta vista.";
+ };
+ const campo=caja.querySelector("input");campo.value=busqueda;campo.oninput=()=>{busqueda=campo.value;buscar()};
  for(const o of list){
   const d=abiertos[o.id]||structuredClone({items:o.items||[],descuento:o.descuento||0,estado:o.estado});
   const link=/^https:\/\//.test(o.archivo||"")?`<a href="${esc(o.archivo)}" target="_blank" rel="noopener">Ver archivo</a>`:esc(o.archivo);
@@ -173,7 +235,7 @@ pedidos(m){
    ${o.estado==="nuevo"&&avisos(o).length?`<div class="demo" style="margin:0"><b>Revisa antes de confirmar:</b><br>${avisos(o).map(esc).join("<br>")}</div>`:""}
    <div class="scroll"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Precio</th><th>Desc. %</th><th>Importe</th></tr></thead><tbody></tbody></table></div>
    <div class="fields"><label>Descuento al total %<input type="number" min="0" max="100" data-k="descuento" value="${+d.descuento}"></label>
-   <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="listo">Listo para recoger</option><option value="entregado">Entregado (vendido)</option><option value="cancelado">Cancelado</option></select></label></div>
+   <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="listo">Listo para recoger</option><option value="entregado">Vendido</option><option value="cancelado">Cancelado</option></select></label></div>
    <div class="big"></div>
    <div class="row"><button class="btn main">Guardar</button><a class="btn" target="_blank" rel="noopener">Enviar total por WhatsApp</a><button class="btn del">Eliminar</button></div>`);
   const tb=c.querySelector("tbody"), big=c.querySelector(".big"), a=c.querySelector("a.btn");
@@ -190,6 +252,10 @@ pedidos(m){
   c.querySelector(".btn.main").onclick=()=>{
    const doc={items:d.items,descuento:d.descuento,estado:d.estado,total:orderTotal(d)};
    if(d.estado==="entregado"&&!o.entregado)doc.entregado=Date.now();
+   // al vender se guarda el costo de ese momento para calcular el margen
+   if(d.estado==="entregado") doc.items=doc.items.map(i=>{
+    const x={...i}; if(o.estado!=="entregado"){delete x.costo; const c=costoDe(x.pid||productoDe(x).p?.id); if(c!=null)x.costo=c} return x;
+   });
    // al marcarlo como listo se abre WhatsApp con el aviso para el cliente
    if(d.estado==="listo"&&o.estado!=="listo"){
     const aviso=el("a");aviso.target="_blank";aviso.rel="noopener";
@@ -197,24 +263,36 @@ pedidos(m){
     document.body.append(aviso);aviso.click();aviso.remove();
    }
    delete abiertos[o.id];document.activeElement.blur();
-   store.save("pedidos",o.id,doc).then(()=>{toast("Pedido guardado");render(true)},fail);
+   store.vender(o,doc).then(()=>{toast(d.estado==="entregado"?"Venta guardada y existencias actualizadas":"Pedido guardado");render(true)},fail);
   };
   danger(c.querySelector(".btn.del"),()=>store.remove("pedidos",o.id).catch(fail));
+  c.dataset.estado=o.estado;c.dataset.texto=plano(`${o.folio} ${o.cliente?.nombre} ${o.cliente?.tel}`);
   refresh();g.append(c);
  }
+ buscar();
 },
 
 productos(m){
  const p=data.productos.find(x=>x.id===editing)||{nombre:"",cat:"Escolar",precio:"",desc:"",top:false,activo:true,foto:""};
  let foto=p.foto||"";
+ const costo=editing?costoDe(editing):undefined;
  const f=el("div","card",`<h2>${editing?"Editar producto":"Agregar producto"}</h2>
-  <div class="fields"><label>Nombre<input id="pn" maxlength="80"></label><label>Categoría<select id="pc"><option>Escolar</option><option>Oficina</option><option>Arte</option><option>Regalos</option></select></label><label>Precio (MXN)<input id="pp" type="number" min="0" step="0.01"></label></div>
+  <div class="fields"><label>Nombre<input id="pn" maxlength="80"></label><label>Categoría<select id="pc"><option>Escolar</option><option>Oficina</option><option>Arte</option><option>Regalos</option></select></label><label>Precio de venta (MXN)<input id="pp" type="number" min="0" step="0.01"></label><label>Costo (lo que te costó)<input id="pk" type="number" min="0" step="0.01"></label><label id="stockbox">Existencias<input id="pq" type="number" min="0" step="1" placeholder="Vacío = sin control"></label></div>
+  <div id="cols" class="stack"></div><button class="btn" id="addcol" type="button">Agregar color</button>
   <label>Descripción<textarea id="pd" rows="2" maxlength="300"></textarea></label>
   <div class="row"><span id="prev" class="thumb"></span><label style="flex:1">Foto<input id="pf" type="file" accept="image/*"></label></div>
   <label class="check"><input type="checkbox" id="pt">Destacar en "más vendidos"</label><label class="check"><input type="checkbox" id="pa">Visible en la página</label>
   <div class="row"><button class="btn main" id="ps">Guardar producto</button><button class="btn" id="px">Limpiar</button></div>`);
  m.append(f);
  const q=s=>f.querySelector(s);
+ const addCol=(c={c:"",s:""})=>{
+  const r=el("div","row",'<input aria-label="Color" placeholder="Color, ej. Negra" maxlength="30" style="flex:2;width:auto"><input aria-label="Existencias del color" type="number" min="0" step="1" placeholder="Existencias" style="flex:1;width:auto"><button class="btn del" type="button">Quitar</button>');
+  const [a,b]=r.querySelectorAll("input");a.value=c.c;b.value=c.s??"";
+  r.querySelector("button").onclick=()=>{r.remove();q("#stockbox").hidden=!!q("#cols").children.length;if(editing===null)editing=""};
+  q("#cols").append(r);q("#stockbox").hidden=true;
+ };
+ q("#pk").value=costo??"";q("#pq").value=p.stock??"";(p.colores||[]).forEach(addCol);
+ q("#addcol").onclick=()=>{addCol();if(editing===null)editing=""};
  q("#pn").value=p.nombre;q("#pc").value=p.cat;q("#pp").value=p.precio;q("#pd").value=p.desc;q("#pt").checked=p.top;q("#pa").checked=p.activo!==false;
  const prev=()=>q("#prev").innerHTML=foto?`<img class="thumb" src="${esc(foto)}" alt="Vista previa">`:"Sin foto";prev();
  f.addEventListener("input",()=>{if(editing===null)editing=""});
@@ -223,17 +301,22 @@ productos(m){
   try{const img=await createImageBitmap(file);const k=Math.min(1,600/Math.max(img.width,img.height));const cv=document.createElement("canvas");cv.width=img.width*k;cv.height=img.height*k;const cx=cv.getContext("2d");cx.fillStyle="#fff";cx.fillRect(0,0,cv.width,cv.height);cx.drawImage(img,0,0,cv.width,cv.height);foto=cv.toDataURL("image/jpeg",.72);prev()}
   catch(err){toast("No se pudo leer la foto. Usa JPG o PNG.")}};
  q("#px").onclick=()=>{editing=null;render(true)};
+ const num=v=>v===""?null:Math.max(0,Math.floor(+v||0));
  q("#ps").onclick=()=>{
   const nombre=q("#pn").value.trim(),precio=+q("#pp").value;
   if(!nombre||!(precio>0))return toast("Escribe el nombre y un precio mayor a 0.");
+  const colores=[...q("#cols").children].map(r=>{const [a,b]=r.querySelectorAll("input");return{c:a.value.replace(/\|/g,"").trim(),s:num(b.value)}}).filter(c=>c.c);
+  const k=q("#pk").value===""?null:Math.max(0,+q("#pk").value);
   const id=editing||null;editing=null;
-  store.save("productos",id,{nombre,precio,cat:q("#pc").value,desc:q("#pd").value.trim(),top:q("#pt").checked,activo:q("#pa").checked,foto,ico:p.ico||"cuaderno"}).catch(fail);
-  toast("Producto guardado");render(true);
+  store.save("productos",id,{nombre,precio,cat:q("#pc").value,desc:q("#pd").value.trim(),top:q("#pt").checked,activo:q("#pa").checked,foto,ico:p.ico||"cuaderno",colores,stock:colores.length?null:num(q("#pq").value)})
+   // el costo va aparte para que los clientes no puedan verlo
+   .then(r=>{const pid=id||r.id;return k==null?(id?store.remove("costos",pid):null):store.save("costos",pid,{costo:k})}).then(()=>toast("Producto guardado"),fail);
+  render(true);
  };
  const g=el("div","grid");g.style.marginTop="14px";m.append(g);
  if(!data.productos.length){const b=el("button","btn","Cargar productos y servicios de ejemplo");b.onclick=seed;g.append(b)}
  for(const x of data.productos){
-  const c=el("article","card",`<div class="row">${x.foto?`<img class="thumb" src="${esc(x.foto)}" alt="">`:'<span class="thumb">Sin foto</span>'}<div style="flex:1;min-width:0"><h3>${esc(x.nombre)}</h3><div class="note">${esc(x.cat)}${x.activo===false?" · Oculto":""}</div><b>${money(x.precio)}</b></div></div><p class="note">${esc(x.desc)}</p><div class="row"><button class="btn">Editar</button><button class="btn del">Eliminar</button></div>`);
+  const c=el("article","card",`<div class="row">${x.foto?`<img class="thumb" src="${esc(x.foto)}" alt="">`:'<span class="thumb">Sin foto</span>'}<div style="flex:1;min-width:0"><h3>${esc(x.nombre)}</h3><div class="note">${esc(x.cat)}${x.activo===false?" · Oculto":""}</div><b>${money(x.precio)}</b><div class="note">${costoDe(x.id)!=null?`Costo ${money(costoDe(x.id))} · Ganancia ${money(x.precio-costoDe(x.id))}`:"Sin costo registrado"}</div></div></div><div>${existencias(x)}</div><p class="note">${esc(x.desc)}</p><div class="row"><button class="btn">Editar</button><button class="btn del">Eliminar</button></div>`);
   c.querySelector(".btn").onclick=()=>{editing=x.id;render(true);scrollTo(0,0)};
   danger(c.querySelector(".del"),()=>store.remove("productos",x.id).catch(fail));g.append(c);
  }
@@ -288,15 +371,35 @@ descuentos(m){
 ventas(m){
  const now=new Date(), ini=new Date(now.getFullYear(),now.getMonth(),now.getDate());
  if(periodo==="semana")ini.setDate(ini.getDate()-((ini.getDay()+6)%7)); if(periodo==="mes")ini.setDate(1);
- const v=data.pedidos.filter(p=>p.estado==="entregado"&&(periodo==="todo"||(p.entregado||p.creado)>=ini.getTime()));
- const acc={};let piezas=0;
- for(const o of v)for(const i of o.items||[]){const a=acc[i.nombre]||={cant:0,total:0};a.cant+=+i.cant||0;a.total+=lineTotal(i)*(100-(+o.descuento||0))/100;piezas+=+i.cant||0}
+ const dentro=t=>periodo==="todo"||t>=ini.getTime();
+ const v=data.pedidos.filter(p=>p.estado==="entregado"&&dentro(p.entregado||p.creado));
+ const acc={};let piezas=0,total=0,conCosto=0,costo=0;
+ for(const o of v)for(const i of o.items||[]){
+  const a=acc[i.nombre]||={cant:0,total:0,costo:0,falta:false}, imp=lineTotal(i)*(100-(+o.descuento||0))/100, n=+i.cant||0;
+  a.cant+=n;a.total+=imp;piezas+=n;total+=imp;
+  if(i.costo!=null){a.costo+=i.costo*n;costo+=i.costo*n;conCosto+=imp}else a.falta=true;
+ }
+ const gastos=data.gastos.filter(g=>dentro(g.fecha)).sort((a,b)=>b.fecha-a.fecha), gasto=gastos.reduce((a,g)=>a+(+g.monto||0),0);
+ const bruto=conCosto-costo, neto=bruto-gasto, pc=(x,b)=>b?` (${Math.round(x/b*1000)/10}%)`:"";
  const bar=el("div","row between",`<h2>Lo que te han comprado</h2><label>Periodo<select><option value="hoy">Hoy</option><option value="semana">Esta semana</option><option value="mes">Este mes</option><option value="todo">Todo</option></select></label>`);
  m.append(bar);const s=bar.querySelector("select");s.value=periodo;s.onchange=()=>{periodo=s.value;render(true)};
- const k=el("div","grid",`<div class="card"><span class="note">Total vendido</span><span class="big">${money(v.reduce((a,o)=>a+orderTotal({items:o.items||[],descuento:o.descuento}),0))}</span></div><div class="card"><span class="note">Pedidos entregados</span><span class="big">${v.length}</span></div><div class="card"><span class="note">Piezas vendidas</span><span class="big">${piezas}</span></div>`);
+ const caja=(t,x,n="")=>`<div class="card"><span class="note">${t}</span><span class="big"${x.startsWith("-")?' style="color:var(--bad)"':""}>${x}</span>${n?`<span class="note">${n}</span>`:""}</div>`;
+ const k=el("div","grid",caja("Total vendido",money(total),`${v.length} pedidos · ${piezas} piezas`)+caja("Costo de lo vendido",money(costo))+caja("Margen bruto",money(bruto),`Venta menos costo${pc(bruto,conCosto)}`)+caja("Gastos",money(gasto))+caja("Margen neto",money(neto),`Margen bruto menos gastos${pc(neto,conCosto)}`));
  k.style.margin="12px 0";m.append(k);
+ if(total-conCosto>0.005)m.append(el("p","demo",`Hay ${money(total-conCosto)} en ventas sin costo registrado (por ejemplo, servicios). No se incluyen en los márgenes.`));
  const rows=Object.entries(acc).sort((a,b)=>b[1].cant-a[1].cant);
- m.append(el("div","card",rows.length?`<div class="scroll"><table><thead><tr><th>Producto o servicio</th><th>Cantidad</th><th>Importe</th></tr></thead><tbody>${rows.map(([n,a])=>`<tr><td>${esc(n)}</td><td>${a.cant}</td><td>${money(a.total)}</td></tr>`).join("")}</tbody></table></div>`:"Marca un pedido como Entregado para que se sume aquí."));
+ m.append(el("div","card",rows.length?`<div class="scroll"><table><thead><tr><th>Producto o servicio</th><th>Cantidad</th><th>Venta</th><th>Margen bruto</th></tr></thead><tbody>${rows.map(([n,a])=>`<tr><td>${esc(n)}</td><td>${a.cant}</td><td>${money(a.total)}</td><td>${a.falta?"Sin costo":money(a.total-a.costo)}</td></tr>`).join("")}</tbody></table></div>`:"Marca un pedido como Vendido para que se sume aquí."));
+ const f=el("div","card",`<h3>Gastos del negocio</h3><p class="note">Renta, luz, sueldos, impuestos y otros. Se restan para el margen neto.</p><div class="fields"><label>Concepto<input id="gc" maxlength="80"></label><label>Monto (MXN)<input id="gm" type="number" min="0" step="0.01"></label></div><button class="btn main">Agregar gasto</button><div class="stack"></div>`);
+ f.style.marginTop="14px";m.append(f);
+ f.querySelector(".btn").onclick=()=>{
+  const concepto=f.querySelector("#gc").value.trim(), monto=+f.querySelector("#gm").value;
+  if(!concepto||!(monto>0))return toast("Escribe el concepto y el monto.");
+  document.activeElement.blur();store.save("gastos",null,{concepto,monto,fecha:Date.now()}).then(()=>{toast("Gasto agregado");render(true)},fail);
+ };
+ for(const g of gastos){
+  const r=el("div","row between",`<span>${esc(g.concepto)} · ${new Date(g.fecha).toLocaleDateString("es-MX",{day:"numeric",month:"short"})}</span><span class="row"><b>${money(g.monto)}</b><button class="btn del">Eliminar</button></span>`);
+  danger(r.querySelector("button"),()=>store.remove("gastos",g.id).then(()=>render(true),fail));f.querySelector(".stack").append(r);
+ }
 }
 };
 
@@ -319,14 +422,14 @@ function start(){
  const login=()=>auth.signInWithEmailAndPassword($("#user").value.trim(),$("#pass").value).catch(()=>$("#loginmsg").textContent="Usuario o contraseña incorrectos.");
  $("#enter").onclick=login;$("#pass").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();login()}};$("#login").onsubmit=e=>e.preventDefault();
  $("#logout").onclick=()=>auth.signOut();
- const out=()=>{stops.forEach(f=>f());stops=[];data.pedidos=[];$("#main").textContent="";$("#tabs").hidden=true;$("#logout").hidden=true;$("#login").hidden=false};
+ const out=()=>{stops.forEach(f=>f());stops=[];data.pedidos=[];data.costos=[];data.gastos=[];$("#main").textContent="";$("#tabs").hidden=true;$("#logout").hidden=true;$("#login").hidden=false};
  auth.onAuthStateChanged(async u=>{
   out();if(!u)return;
   const ok=await db.collection("admins").doc(u.uid).get().then(d=>d.exists,()=>false);
   if(!ok){$("#loginmsg").textContent="Esta cuenta no es administradora. Tu UID es: "+u.uid;return}
   store=fireStore(db);$("#login").hidden=true;$("#logout").hidden=false;$("#pass").value="";
-  const err=()=>toast("Sin acceso a los datos. Revisa las reglas de Firebase.");
-  for(const col of ["pedidos","productos","servicios"])stops.push(db.collection(col).onSnapshot(q=>{data[col]=q.docs.map(d=>({...d.data(),id:d.id}));render()},err));
+  const err=()=>toast("Sin acceso a algunos datos. Publica las nuevas reglas de Firebase.");
+  for(const col of ["pedidos","productos","servicios","costos","gastos"])stops.push(db.collection(col).onSnapshot(q=>{data[col]=q.docs.map(d=>({...d.data(),id:d.id}));render()},err));
   stops.push(db.collection("ajustes").doc("descuentos").onSnapshot(d=>{if(d.exists)data.descuentos=d.data();if(tab==="descuentos")render()},err));
   render(true);
  });
