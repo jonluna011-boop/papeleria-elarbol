@@ -142,7 +142,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
     <div class="grid" id="cats"></div>
   </div></section>
   <section class="block" style="padding-top:0"><div class="wrap">
-    <div class="head"><h2>Productos más vendidos</h2><p>Selección de ejemplo. Cámbiala por tus productos con más salida.</p></div>
+    <div class="head"><h2>Productos más vendidos</h2></div>
     <div class="grid" id="top"></div>
   </div></section>
   <section class="block band"><div class="wrap">
@@ -157,7 +157,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 </div>
 
 <div class="view" id="v-productos" hidden><section class="block"><div class="wrap">
-  <div class="head"><h2>Productos</h2><p>Catálogo de ejemplo: nombres, fotos y precios en MXN están por reemplazarse.</p></div>
+  <div class="head"><h2>Productos</h2><p>Precios en pesos mexicanos (MXN).</p></div>
   <div class="filters">
     <label>Buscar<input id="q" type="search" placeholder="Ej. cuaderno"></label>
     <label>Precio máximo<select id="max"><option value="0">Cualquiera</option><option value="50">Hasta $50</option><option value="100">Hasta $100</option><option value="200">Hasta $200</option></select></label>
@@ -178,9 +178,14 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
   <div class="two" id="cartbox" hidden>
     <div class="card" id="lines"></div>
     <div class="card">
+      <label>Nombre<input id="cname" autocomplete="name"></label>
+      <label>Teléfono<input id="cphone" type="tel" autocomplete="tel" placeholder="10 dígitos"></label>
+      <p class="err" id="carterr" role="alert" hidden></p>
       <div class="sum"><span>Subtotal</span><span id="subtotal"></span></div>
+      <div class="sum" id="descrow" hidden><span id="desclabel"></span><span id="descval"></span></div>
+      <p class="note" id="deschint"></p>
       <div class="sum total"><span>Total</span><span id="total"></span></div>
-      <p class="note">Precios de ejemplo. Al enviar, el carrito vuelve a cero y tu pedido se guarda en <a href="#pedidos">Mis pedidos</a>.</p>
+      <p class="note">Al enviar, el carrito vuelve a cero y tu pedido se guarda en <a href="#pedidos">Mis pedidos</a>.</p>
       <a class="btn gold" id="wacart" target="_blank" rel="noopener">Enviar pedido por WhatsApp</a>
       
     </div>
@@ -193,7 +198,7 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 </div></section></div>
 
 <div class="view" id="v-cotiza" hidden><section class="block"><div class="wrap">
-  <div class="head"><h2>Cotiza gratis</h2><p>El estimado se calcula solo mientras llenas el formulario. Las tarifas son de ejemplo.</p></div>
+  <div class="head"><h2>Cotiza gratis</h2><p>El estimado se calcula solo mientras llenas el formulario. El total final lo confirma la papelería.</p></div>
   <div class="card ok" id="done" hidden tabindex="-1">
     <h3 id="donetitle"></h3><p id="donetext"></p>
     <div class="row"><a class="btn gold" id="waquote" target="_blank" rel="noopener">Enviar por WhatsApp</a><button class="btn" id="sharefile" type="button" hidden>Compartir archivo</button><button class="btn line" data-copy="quote">Copiar cotización</button></div>
@@ -249,25 +254,20 @@ dialog::backdrop{background:rgba(10,16,32,.65)}dialog p{margin-top:10px}
 </dialog>
 <div id="toast" role="status" hidden></div>
 
-<script type="module">
-  import { initializeApp } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-app.js";
-import { getDatabase, ref, set, push, onValue, update, remove } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-database.js";
-import { getAuth } from "https://www.gstatic.com/firebasejs/11.0.0/firebase-auth.js";
-
-const firebaseConfig = {
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/12.19.0/firebase-firestore-compat.js"></script>
+<script>
+// Conexión con el proyecto de Firebase de Papelería El Árbol
+window.FIREBASE_CONFIG = {
   apiKey: "AIzaSyCjfEs_SepUZpAcu_rhhpd7PF-VsgSErl8",
   authDomain: "papeleria-elarbol.firebaseapp.com",
-  databaseURL: "https://papeleria-elarbol-default-rtdb.firebaseio.com",
   projectId: "papeleria-elarbol",
   storageBucket: "papeleria-elarbol.firebasestorage.app",
   messagingSenderId: "268121888106",
-  appId: "1:268121888106:web:784540ad475d2c74d18113",
-  measurementId: "G-LS9GVCMYC1"
+  appId: "1:268121888106:web:784540ad475d2c74d18113"
 };
-
-const app = initializeApp(firebaseConfig);
-const db = getDatabase(app);
-const auth = getAuth(app);
+</script>
+<script>
 /* ===== DATOS EDITABLES ===== */
 const CONFIG = {
   whatsapp: "524776845158",
@@ -278,7 +278,7 @@ const CONFIG = {
   preset: ""
 };
 // PRODUCTOS DE EJEMPLO: reemplaza nombre, precio y foto (ruta o URL de tu imagen)
-const PRODUCTOS = [
+let PRODUCTOS = [
  {id:1,nombre:"Cuaderno profesional",cat:"Escolar",precio:45,desc:"100 hojas, cuadro grande.",ico:"cuaderno",top:true,foto:""},
  {id:2,nombre:"Caja de colores (24)",cat:"Escolar",precio:89,desc:"Colores largos y resistentes.",ico:"lapiz",top:true,foto:""},
  {id:3,nombre:"Juego de plumas (10)",cat:"Escolar",precio:55,desc:"Tinta azul, negra y roja.",ico:"lapiz",foto:""},
@@ -290,31 +290,28 @@ const PRODUCTOS = [
  {id:9,nombre:"Libreta de pasta dura",cat:"Regalos",precio:160,desc:"Con listón separador.",ico:"cuaderno",foto:""},
  {id:10,nombre:"Bolsa y papel de regalo",cat:"Regalos",precio:35,desc:"Diseños surtidos.",ico:"regalo",foto:""}
 ];
-const SERVICIOS = [
- ["impresiones","Impresiones","impresora","Blanco y negro o color, en carta, oficio o doble carta."],
- ["copias","Copias","copias","Copias sueltas o juegos completos para clases y trámites."],
- ["engargolado","Engargolado","cuaderno","Encuaderna tareas, manuales y reportes."],
- ["enmicado","Enmicado","enmicado","Protege credenciales, certificados y señalamientos."],
- ["personal","Papelería personalizada","personal","Tarjetas, invitaciones y etiquetas con tu diseño."],
- ["surtido","Surtido a empresas","empresa","Listas de útiles e insumos para oficinas y escuelas."]
+// SERVICIOS Y TARIFAS DE EJEMPLO (con Firebase se editan en el panel)
+const op = l => l.map(([n,p])=>({n,p}));
+let SERVICIOS = [
+ {id:"impresiones",nombre:"Impresiones",icono:"impresora",desc:"Blanco y negro o color, en carta, oficio o doble carta.",etiqueta:"Tipo de impresión",caras:true,dcto:true,opciones:op([["Carta B/N",2],["Carta color",7],["Oficio B/N",2.5],["Oficio color",8],["Doble carta color",14]])},
+ {id:"copias",nombre:"Copias",icono:"copias",desc:"Copias sueltas o juegos completos para clases y trámites.",etiqueta:"Tipo de copia",caras:true,dcto:true,opciones:op([["Carta B/N",1],["Carta color",5],["Oficio B/N",1.5],["Oficio color",6]])},
+ {id:"engargolado",nombre:"Engargolado",icono:"cuaderno",desc:"Encuaderna tareas, manuales y reportes.",etiqueta:"Grosor",opciones:op([["Hasta 50 hojas",25],["51 a 150 hojas",35],["151 a 300 hojas",50]])},
+ {id:"enmicado",nombre:"Enmicado",icono:"enmicado",desc:"Protege credenciales, certificados y señalamientos.",etiqueta:"Tamaño",opciones:op([["Credencial",10],["Carta",18],["Oficio",22]])},
+ {id:"personal",nombre:"Papelería personalizada",icono:"personal",desc:"Tarjetas, invitaciones y etiquetas con tu diseño.",etiqueta:"Artículo",dcto:true,opciones:op([["Tarjetas de presentación",2],["Invitaciones",12],["Planilla de etiquetas",25]])},
+ {id:"surtido",nombre:"Surtido a empresas",icono:"empresa",desc:"Listas de útiles e insumos para oficinas y escuelas.",etiqueta:"Producto",dcto:true,usaProductos:true,opciones:[]}
 ];
-// TARIFAS DE EJEMPLO [opción, precio unitario]. dcto = aplica descuento por volumen
-const TARIFAS = {
- impresiones:{label:"Tipo de impresión",caras:true,dcto:true,ops:[["Carta B/N",2],["Carta color",7],["Oficio B/N",2.5],["Oficio color",8],["Doble carta color",14]]},
- copias:{label:"Tipo de copia",caras:true,dcto:true,ops:[["Carta B/N",1],["Carta color",5],["Oficio B/N",1.5],["Oficio color",6]]},
- engargolado:{label:"Grosor",ops:[["Hasta 50 hojas",25],["51 a 150 hojas",35],["151 a 300 hojas",50]]},
- enmicado:{label:"Tamaño",ops:[["Credencial",10],["Carta",18],["Oficio",22]]},
- personal:{label:"Artículo",dcto:true,ops:[["Tarjetas de presentación",2],["Invitaciones",12],["Planilla de etiquetas",25]]},
- surtido:{label:"Producto",dcto:true,ops:PRODUCTOS.map(p=>[p.nombre,p.precio])},
- otro:{label:"",ops:[["Por confirmar",0]]}
-};
-const DESCUENTOS = [[500,.15],[100,.10],[50,.05]]; // [desde cantidad, descuento]
+// Descuentos [desde cuántas piezas, porcentaje]
+let AJUSTES = {servicios:[{desde:50,pct:5},{desde:100,pct:10},{desde:500,pct:15}], lista:[{desde:30,pct:5},{desde:60,pct:10}]};
 
 /* ===== LÓGICA ===== */
+let DB=null;
+try{ if(window.firebase&&window.FIREBASE_CONFIG){ firebase.initializeApp(window.FIREBASE_CONFIG); DB=firebase.firestore(); } }catch(e){ console.error(e); }
 const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
 const money = n => n.toLocaleString("es-MX",{style:"currency",currency:"MXN"});
 const el = (tag,cls,html) => { const e=document.createElement(tag); if(cls) e.className=cls; if(html!=null) e.innerHTML=html; return e; };
-const icon = id => `<svg class="ico" aria-hidden="true"><use href="#${id}"/></svg>`;
+const icon = id => `<svg class="ico" aria-hidden="true"><use href="#${esc(id)}"/></svg>`;
+const esc = t => String(t??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const pctPara = (lista,n) => (lista||[]).reduce((m,d)=>n>=d.desde?Math.max(m,d.pct):m,0);
 const wa = t => `https://wa.me/${CONFIG.whatsapp}?text=${encodeURIComponent(t)}`;
 let toastT;
 function toast(t){ const b=$("#toast"); b.textContent=t; b.hidden=false; clearTimeout(toastT); toastT=setTimeout(()=>b.hidden=true,2800); }
@@ -332,28 +329,35 @@ status(); setInterval(status,60000);
 
 // carrito
 let cart={};
-try{ const s=JSON.parse(localStorage.getItem("arbol-cart")||"{}"); for(const p of PRODUCTOS){ const n=s[p.id]; if(Number.isInteger(n)&&n>0) cart[p.id]=Math.min(n,999); } }catch(e){}
+try{ const g=JSON.parse(localStorage.getItem("arbol-cart")||"{}"); for(const k in g){ if(Number.isInteger(g[k])&&g[k]>0) cart[k]=Math.min(g[k],999); } }catch(e){}
 const inCart = () => PRODUCTOS.filter(p=>cart[p.id]);
-function cartText(){ return "Hola, quiero hacer este pedido:\n"+inCart().map(p=>`• ${cart[p.id]} x ${p.nombre}: ${money(p.precio*cart[p.id])}`).join("\n")+`\nTotal estimado: ${money(inCart().reduce((a,p)=>a+p.precio*cart[p.id],0))}`; }
+function cartTotals(){
+ const piezas=inCart().reduce((a,p)=>a+cart[p.id],0), sub=inCart().reduce((a,p)=>a+p.precio*cart[p.id],0), pct=pctPara(AJUSTES.lista,piezas);
+ return {piezas,sub,pct,total:Math.round(sub*(100-pct))/100};
+}
+function cartText(){ const t=cartTotals(); return "Hola, quiero hacer este pedido:\n"+inCart().map(p=>`• ${cart[p.id]} x ${p.nombre}: ${money(p.precio*cart[p.id])}`).join("\n")+(t.pct?`\nDescuento por lista: ${t.pct}%`:"")+`\nTotal estimado: ${money(t.total)}\n\nNombre: ${$("#cname").value.trim()}\nTeléfono: ${$("#cphone").value.trim()}`; }
 function setQty(id,n){ n=Math.min(999,Math.floor(n)||0); if(n>0) cart[id]=n; else delete cart[id]; try{localStorage.setItem("arbol-cart",JSON.stringify(cart))}catch(e){} renderCart(); }
 function renderCart(){
- const list=inCart(), box=$("#lines"); box.textContent="";
- $("#count").textContent=list.reduce((a,p)=>a+cart[p.id],0);
+ const list=inCart(), box=$("#lines"), t=cartTotals(); box.textContent="";
+ $("#count").textContent=t.piezas;
  $("#empty").hidden=!!list.length; $("#cartbox").hidden=!list.length;
  for(const p of list){
-  const r=el("div","item",`<div class="name"><b>${p.nombre}</b><small>${money(p.precio)} c/u</small></div><div class="qty"><button aria-label="Quitar uno">−</button><input aria-label="Cantidad de ${p.nombre}" inputmode="numeric" value="${cart[p.id]}"><button aria-label="Agregar uno">+</button></div><b>${money(p.precio*cart[p.id])}</b><button class="link">Eliminar</button>`);
+  const r=el("div","item",`<div class="name"><b>${esc(p.nombre)}</b><small>${money(p.precio)} c/u</small></div><div class="qty"><button aria-label="Quitar uno">−</button><input aria-label="Cantidad de ${esc(p.nombre)}" inputmode="numeric" value="${cart[p.id]}"><button aria-label="Agregar uno">+</button></div><b>${money(p.precio*cart[p.id])}</b><button class="link">Eliminar</button>`);
   const [menos,mas,del]=r.querySelectorAll("button");
   menos.onclick=()=>setQty(p.id,cart[p.id]-1); mas.onclick=()=>setQty(p.id,cart[p.id]+1); del.onclick=()=>setQty(p.id,0);
   r.querySelector("input").onchange=e=>setQty(p.id,+e.target.value);
   box.append(r);
  }
- const t=money(list.reduce((a,p)=>a+p.precio*cart[p.id],0));
- $("#subtotal").textContent=t; $("#total").textContent=t; $("#wacart").href=wa(cartText());
+ $("#subtotal").textContent=money(t.sub); $("#total").textContent=money(t.total);
+ $("#descrow").hidden=!t.pct; $("#desclabel").textContent=`Descuento por lista (${t.pct}%)`; $("#descval").textContent="−"+money(t.sub-t.total);
+ const sig=[...(AJUSTES.lista||[])].sort((a,b)=>a.desde-b.desde).find(d=>d.desde>t.piezas&&d.pct>t.pct);
+ $("#deschint").textContent=sig?`Agrega ${sig.desde-t.piezas} piezas más y obtén ${sig.pct}% de descuento.`:"";
+ $("#wacart").href=wa(cartText());
 }
 
 // productos
 function productCard(p){
- const c=el("article","card",`<div class="photo"><span class="tag">Producto de ejemplo</span>${p.foto?`<img src="${p.foto}" alt="${p.nombre}">`:icon(p.ico)}</div><h3>${p.nombre}</h3><p>${p.desc}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div><button class="btn">Agregar al carrito</button>`);
+ const c=el("article","card",`<div class="photo">${DB?"":'<span class="tag">Producto de ejemplo</span>'}${p.foto?`<img src="${esc(p.foto)}" alt="${esc(p.nombre)}">`:icon(p.ico)}</div><h3>${esc(p.nombre)}</h3><p>${esc(p.desc)}</p><div class="price">${money(p.precio)} <small style="font:500 .8rem var(--sans)">MXN</small></div><button class="btn">Agregar al carrito</button>`);
  c.querySelector("button").onclick=()=>{ setQty(p.id,(cart[p.id]||0)+1); toast(`${p.nombre} agregado al carrito`); };
  return c;
 }
@@ -371,39 +375,48 @@ function renderCatalog(){
 ["Todos",...CATS.map(c=>c[0])].forEach(n=>{ const b=el("button",null,n); b.onclick=()=>{cat=n;renderCatalog()}; $("#chips").append(b); });
 ["q","max","sort"].forEach(i=>$("#"+i).addEventListener("input",renderCatalog));
 CATS.forEach(([n,i,d])=>{ const b=el("button","card cat",`${icon(i)}<h3>${n}</h3><p>${d}</p>`); b.onclick=()=>{cat=n;renderCatalog();location.hash="productos"}; $("#cats").append(b); });
-PRODUCTOS.filter(p=>p.top).forEach(p=>$("#top").append(productCard(p)));
-
-// servicios
-SERVICIOS.forEach(([k,n,i,d])=>{ const c=el("article","card",`${icon(i)}<h3>${n}</h3><p>${d}</p><button class="btn line">Cotizar</button>`); c.querySelector("button").onclick=()=>{ $("#type").value=k; fillOptions(); location.hash="cotiza"; }; $("#services").append(c); });
-
-// cotizador
-[...SERVICIOS.map(s=>[s[0],s[1]]),["otro","Otro producto o servicio"]].forEach(([k,n])=>$("#type").add(new Option(n,k)));
+// servicios y cotizador
+const OTRO={id:"otro",nombre:"Otro producto o servicio",etiqueta:"",opciones:[{n:"Por confirmar",p:0}]};
+const servicio = () => SERVICIOS.find(x=>x.id===$("#type").value)||OTRO;
+const opciones = x => x.usaProductos?PRODUCTOS.map(p=>({n:p.nombre,p:p.precio})):(x.opciones||[]);
 let lines=[];
+function renderServices(){
+ const g=$("#services"), antes=$("#type").value; g.textContent=""; $("#type").textContent="";
+ for(const x of SERVICIOS){
+  const c=el("article","card",`${icon(x.icono||"personal")}<h3>${esc(x.nombre)}</h3><p>${esc(x.desc)}</p><button class="btn line">Cotizar</button>`);
+  c.querySelector("button").onclick=()=>{ $("#type").value=x.id; fillOptions(); location.hash="cotiza"; };
+  g.append(c);
+ }
+ [...SERVICIOS,OTRO].forEach(x=>$("#type").add(new Option(x.nombre,x.id)));
+ if([...$("#type").options].some(o=>o.value===antes)) $("#type").value=antes;
+ fillOptions();
+}
 function fillOptions(){
- const t=TARIFAS[$("#type").value]; $("#opt").textContent="";
- t.ops.forEach(([n,p],i)=>$("#opt").add(new Option(p?`${n} (${money(p)})`:n,i)));
- $("#optlabel").textContent=t.label; $("#optwrap").hidden=!t.label; $("#sidewrap").hidden=!t.caras;
+ const x=servicio(), antes=$("#opt").value; $("#opt").textContent="";
+ opciones(x).forEach((o,i)=>$("#opt").add(new Option(o.p?`${o.n} (${money(o.p)})`:o.n,i)));
+ if(antes&&+antes<$("#opt").options.length) $("#opt").value=antes;
+ $("#optlabel").textContent=x.etiqueta||"Opción"; $("#optwrap").hidden=x.id==="otro"; $("#sidewrap").hidden=!x.caras;
  renderQuote();
 }
 const qtyValue = () => { const v=$("#qty").value.replace(/[\s,]/g,""); return /^\d+$/.test(v)&&+v>0&&+v<=100000?+v:0; };
 function current(){
- const k=$("#type").value, t=TARIFAS[k], n=qtyValue(); if(!n) return null;
- const [op,base]=t.ops[+$("#opt").value], doble=t.caras&&$("#side").value==="2";
- const unit=base*(doble?1.8:1), off=t.dcto?(DESCUENTOS.find(d=>n>=d[0])||[0,0])[1]:0;
- return {nombre:$("#type").selectedOptions[0].text, det:(k==="otro"?"":op)+(doble?", ambas caras":""), n, off, total:Math.round(unit*n*(1-off)*100)/100, pend:k==="otro"};
+ const x=servicio(), n=qtyValue(), o=opciones(x)[+$("#opt").value]; if(!n||!o) return null;
+ const doble=x.caras&&$("#side").value==="2";
+ const unit=Math.round(o.p*(doble?1.8:1)*100)/100, pct=x.dcto?pctPara(AJUSTES.servicios,n):0;
+ return {nombre:x.nombre, det:(x.id==="otro"?"":o.n)+(doble?", ambas caras":""), n, unit, pct, total:Math.round(unit*n*(100-pct))/100, pend:x.id==="otro"};
 }
 const all = () => [...lines, current()].filter(Boolean);
 const label = l => `${l.n} x ${l.nombre}${l.det?` (${l.det})`:""}`;
 function renderQuote(){
  const box=$("#ticket"); box.textContent=""; const items=all();
  items.forEach((l,i)=>{
-  const r=el("div","line",`<span>${label(l)}${l.off?`<small>Incluye ${l.off*100}% de descuento</small>`:""}</span><span>${l.pend?"Por confirmar":money(l.total)}</span>`);
+  const r=el("div","line",`<span>${esc(label(l))}${l.pct?`<small>Incluye ${l.pct}% de descuento</small>`:""}</span><span>${l.pend?"Por confirmar":money(l.total)}</span>`);
   if(i<lines.length){ const x=el("button","link","Quitar"); x.type="button"; x.onclick=()=>{lines.splice(i,1);renderQuote()}; r.append(x); }
   box.append(r);
  });
  if(!items.length) box.append(el("p","note","Escribe una cantidad para ver el precio."));
  $("#qtotal").textContent=money(items.reduce((a,l)=>a+l.total,0));
- $("#disc").textContent=TARIFAS[$("#type").value].dcto?"Descuento de ejemplo por volumen: 5% desde 50, 10% desde 100, 15% desde 500.":"";
+ $("#disc").textContent=servicio().dcto&&AJUSTES.servicios?.length?"Descuento por volumen: "+AJUSTES.servicios.map(d=>`${d.pct}% desde ${d.desde}`).join(", ")+".":"";
 }
 function setErr(id,msg){ const i=$("#"+id); i.setAttribute("aria-invalid",!!msg); $(`[data-for="${id}"]`).textContent=msg; return !msg; }
 const hideDone = () => $("#done").hidden=true;
@@ -419,9 +432,12 @@ $("#addline").onclick=()=>{
 let history_=[];
 try{ const h=JSON.parse(localStorage.getItem("arbol-pedidos")||"[]"); if(Array.isArray(h)) history_=h.filter(r=>r&&typeof r.texto==="string"); }catch(e){}
 function saveHistory(){ try{localStorage.setItem("arbol-pedidos",JSON.stringify(history_))}catch(e){} renderHistory(); }
-function addRecord(tipo,texto,total){
+function addRecord(tipo,texto,total,extra){
  const r={folio:(tipo==="Pedido"?"P-":"C-")+Date.now().toString(36).toUpperCase().slice(-6),tipo,texto,total,fecha:Date.now(),abierto:false};
- r.texto=`Folio ${r.folio}\n${texto}`; history_.unshift(r); history_=history_.slice(0,50); saveHistory(); return r;
+ r.texto=`Folio ${r.folio}\n${texto}`; history_.unshift(r); history_=history_.slice(0,50); saveHistory();
+ if(DB) DB.collection("pedidos").add({folio:r.folio,tipo,total,estado:"nuevo",creado:r.fecha,descuento:0,detalles:"",archivo:"",...extra})
+   .catch(()=>toast("No se registró en la papelería. Envíalo por WhatsApp."));
+ return r;
 }
 function renderHistory(){
  const g=$("#history"); g.textContent="";
@@ -442,7 +458,10 @@ function renderHistory(){
 let lastCart="";
 function checkout(opened){
  if(!inCart().length) return null;
- const total=inCart().reduce((a,p)=>a+p.precio*cart[p.id],0), r=addRecord("Pedido",cartText(),total);
+ const nombre=$("#cname").value.trim(), tel=$("#cphone").value.replace(/\D/g,"");
+ const falta=nombre.length<3?"Escribe tu nombre.":!/^(521?)?\d{10}$/.test(tel)?"Escribe tu teléfono a 10 dígitos.":"";
+ $("#carterr").textContent=falta; $("#carterr").hidden=!falta; if(falta) return null;
+ const t=cartTotals(), r=addRecord("Pedido",cartText(),t.total,{descuento:t.pct,cliente:{nombre:nombre.slice(0,80),tel:tel.slice(-10)},items:inCart().slice(0,100).map(p=>({nombre:p.nombre,cant:cart[p.id],precio:p.precio,pct:0}))});
  r.abierto=opened; saveHistory(); lastCart=r.texto;
  cart={}; try{localStorage.removeItem("arbol-cart")}catch(e){} renderCart();
  return r;
@@ -491,7 +510,7 @@ async function generate(){
   try{ link=await uploadFile(file); archivo+=`\nDescargar: ${link}`; }catch(err){}
  }
  $("#submit").disabled=false; $("#submit").textContent="Generar cotización";
- lastRecord=addRecord("Cotización",`Hola, solicito una cotización:\n${items.map(l=>`• ${label(l)}: ${l.pend?"por confirmar":money(l.total)}`).join("\n")}\nEstimado: ${money(total)}\n\nNombre: ${v("name")}\nTeléfono: ${v("phone")}${v("details")?`\nDetalles: ${v("details")}`:""}${archivo}`,total);
+ lastRecord=addRecord("Cotización",`Hola, solicito una cotización:\n${items.map(l=>`• ${label(l)}: ${l.pend?"por confirmar":money(l.total)}`).join("\n")}\nEstimado: ${money(total)}\n\nNombre: ${v("name")}\nTeléfono: ${v("phone")}${v("details")?`\nDetalles: ${v("details")}`:""}${archivo}`,total,{cliente:{nombre:v("name").slice(0,80),tel:v("phone").replace(/\D/g,"").slice(-10)},items:items.slice(0,100).map(l=>({nombre:l.nombre+(l.det?` (${l.det})`:""),cant:l.n,precio:l.unit,pct:l.pct})),detalles:v("details").slice(0,2000),archivo:(link||file?.name||"").slice(0,500)});
  lastFile=file&&!link?file:null;
  $("#waquote").href=wa(lastRecord.texto);
  $("#sharefile").hidden=!(lastFile&&canShare(lastFile));
@@ -526,7 +545,19 @@ addEventListener("scroll",()=>{
  h.classList.toggle("hide", y>lastY && y>h.offsetHeight);
  lastY=y;
 },{passive:true});
-renderCart(); renderHistory(); renderCatalog(); fillOptions(); route();
+function renderAll(){
+ $("#top").textContent=""; PRODUCTOS.filter(p=>p.top).forEach(p=>$("#top").append(productCard(p)));
+ renderCatalog(); renderServices(); renderCart();
+}
+if(DB){ PRODUCTOS=[]; }
+renderAll(); renderHistory(); route();
+["cname","cphone"].forEach(i=>$("#"+i).addEventListener("input",()=>{ $("#carterr").hidden=true; $("#wacart").href=wa(cartText()); }));
+if(DB){
+ const err=()=>toast("No se pudo cargar el catálogo. Intenta más tarde.");
+ DB.collection("productos").onSnapshot(q=>{ PRODUCTOS=q.docs.map(d=>({...d.data(),id:d.id})).filter(p=>p.activo!==false); renderAll(); },err);
+ DB.collection("servicios").onSnapshot(q=>{ if(!q.empty){ SERVICIOS=q.docs.map(d=>({...d.data(),id:d.id})).filter(x=>x.activo!==false).sort((a,b)=>(a.orden||0)-(b.orden||0)); renderAll(); } },err);
+ DB.collection("ajustes").doc("descuentos").onSnapshot(d=>{ if(d.exists){ AJUSTES={servicios:[],lista:[],...d.data()}; renderAll(); } },err);
+}
 </script>
 </body>
 </html>
