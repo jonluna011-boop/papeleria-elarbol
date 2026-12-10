@@ -35,6 +35,12 @@ td input{min-width:70px}
 .thumb{width:72px;height:72px;object-fit:cover;border-radius:6px;background:var(--soft);flex:none;display:grid;place-items:center;color:var(--mute);font-size:.7rem}
 .demo{background:#fff6d6;border:1px solid #d9b84c;border-radius:6px;padding:10px 12px;margin:0 0 14px}
 #toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(16px + env(safe-area-inset-bottom,0px));background:var(--blue);color:#fff;padding:10px 16px;border-radius:6px;max-width:90vw;z-index:5}
+details>summary{cursor:pointer;display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;justify-content:space-between;list-style:none}
+details>summary::-webkit-details-marker{display:none}
+details>summary>span:first-child::before{content:"▸";display:inline-block;width:1.2em;color:var(--blue)}
+details[open]>summary>span:first-child::before{content:"▾"}
+details[open]>summary{border-bottom:1px solid var(--line);padding-bottom:10px;margin-bottom:10px}
+.fold{padding:12px 16px}
 </style>
 </head>
 <body>
@@ -168,6 +174,8 @@ function drawTabs(){
 let editing=null, filtro="nuevo", periodo="mes", busqueda="";
 const plano=t=>String(t??"").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g,"");
 const abiertos={}; // cambios sin guardar de cada pedido
+const desplegados=new Set(); // tarjetas que están abiertas
+const recordar=(d,id)=>{d.open=desplegados.has(id);d.ontoggle=()=>d.open?desplegados.add(id):desplegados.delete(id)};
 function render(force){
  drawTabs();
  // no borrar lo que se está capturando cuando llegan datos nuevos
@@ -229,15 +237,16 @@ pedidos(m){
  for(const o of list){
   const d=abiertos[o.id]||structuredClone({items:o.items||[],descuento:o.descuento||0,estado:o.estado});
   const link=/^https:\/\//.test(o.archivo||"")?`<a href="${esc(o.archivo)}" target="_blank" rel="noopener">Ver archivo</a>`:esc(o.archivo);
-  const c=el("article","card",`<div class="row between"><h3>${esc(o.tipo)} ${esc(o.folio)}</h3><span class="note">${new Date(o.creado).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"})}</span></div>
-   <div><b>${esc(o.cliente?.nombre)}</b> · ${esc(o.cliente?.tel)}</div>
+  const c=el("article","card fold",`<details><summary><span><b>${esc(o.cliente?.nombre)}</b> · ${esc(o.folio)}</span>${o.estado==="nuevo"&&avisos(o).length?'<span class="badge">Revisar</span>':""}</summary><div class="stack">
+   <div class="note">${esc(o.tipo)} · ${new Date(o.creado).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"})} · Teléfono ${esc(o.cliente?.tel)}</div>
    ${o.detalles?`<p class="note">${esc(o.detalles)}</p>`:""}${o.archivo?`<p class="note">Archivo: ${link}</p>`:""}
    ${o.estado==="nuevo"&&avisos(o).length?`<div class="demo" style="margin:0"><b>Revisa antes de confirmar:</b><br>${avisos(o).map(esc).join("<br>")}</div>`:""}
    <div class="scroll"><table><thead><tr><th>Concepto</th><th>Cant.</th><th>Precio</th><th>Desc. %</th><th>Importe</th></tr></thead><tbody></tbody></table></div>
    <div class="fields"><label>Descuento al total %<input type="number" min="0" max="100" data-k="descuento" value="${+d.descuento}"></label>
    <label>Estado<select data-k="estado"><option value="nuevo">Nuevo</option><option value="cotizado">Cotizado</option><option value="listo">Listo para recoger</option><option value="entregado">Vendido</option><option value="cancelado">Cancelado</option></select></label></div>
    <div class="big"></div>
-   <div class="row"><button class="btn main">Guardar</button><a class="btn" target="_blank" rel="noopener">Enviar total por WhatsApp</a><button class="btn del">Eliminar</button></div>`);
+   <div class="row"><button class="btn main">Guardar</button><a class="btn" target="_blank" rel="noopener">Enviar total por WhatsApp</a><button class="btn del">Eliminar</button></div></div></details>`);
+  recordar(c.querySelector("details"),o.id);
   const tb=c.querySelector("tbody"), big=c.querySelector(".big"), a=c.querySelector("a.btn");
   const refresh=()=>{
    big.textContent="Total: "+money(orderTotal(d));
@@ -369,15 +378,17 @@ descuentos(m){
 },
 
 ventas(m){
+ const costoVenta=i=>i.costo??costoDe(i.pid||productoDe(i).p?.id);
  const now=new Date(), ini=new Date(now.getFullYear(),now.getMonth(),now.getDate());
  if(periodo==="semana")ini.setDate(ini.getDate()-((ini.getDay()+6)%7)); if(periodo==="mes")ini.setDate(1);
  const dentro=t=>periodo==="todo"||t>=ini.getTime();
  const v=data.pedidos.filter(p=>p.estado==="entregado"&&dentro(p.entregado||p.creado));
- const acc={};let piezas=0,total=0,conCosto=0,costo=0;
+ let piezas=0,total=0,conCosto=0,costo=0;
  for(const o of v)for(const i of o.items||[]){
-  const a=acc[i.nombre]||={cant:0,total:0,costo:0,falta:false}, imp=lineTotal(i)*(100-(+o.descuento||0))/100, n=+i.cant||0;
-  a.cant+=n;a.total+=imp;piezas+=n;total+=imp;
-  if(i.costo!=null){a.costo+=i.costo*n;costo+=i.costo*n;conCosto+=imp}else a.falta=true;
+  const imp=lineTotal(i)*(100-(+o.descuento||0))/100, n=+i.cant||0;
+  piezas+=n;total+=imp;
+  const c=costoVenta(i);
+  if(c!=null){costo+=c*n;conCosto+=imp}
  }
  const gastos=data.gastos.filter(g=>dentro(g.fecha)).sort((a,b)=>b.fecha-a.fecha), gasto=gastos.reduce((a,g)=>a+(+g.monto||0),0);
  const bruto=conCosto-costo, neto=bruto-gasto, pc=(x,b)=>b?` (${Math.round(x/b*1000)/10}%)`:"";
@@ -387,8 +398,23 @@ ventas(m){
  const k=el("div","grid",caja("Total vendido",money(total),`${v.length} pedidos · ${piezas} piezas`)+caja("Costo de lo vendido",money(costo))+caja("Margen bruto",money(bruto),`Venta menos costo${pc(bruto,conCosto)}`)+caja("Gastos",money(gasto))+caja("Margen neto",money(neto),`Margen bruto menos gastos${pc(neto,conCosto)}`));
  k.style.margin="12px 0";m.append(k);
  if(total-conCosto>0.005)m.append(el("p","demo",`Hay ${money(total-conCosto)} en ventas sin costo registrado (por ejemplo, servicios). No se incluyen en los márgenes.`));
- const rows=Object.entries(acc).sort((a,b)=>b[1].cant-a[1].cant);
- m.append(el("div","card",rows.length?`<div class="scroll"><table><thead><tr><th>Producto o servicio</th><th>Cantidad</th><th>Venta</th><th>Margen bruto</th></tr></thead><tbody>${rows.map(([n,a])=>`<tr><td>${esc(n)}</td><td>${a.cant}</td><td>${money(a.total)}</td><td>${a.falta?"Sin costo":money(a.total-a.costo)}</td></tr>`).join("")}</tbody></table></div>`:"Marca un pedido como Vendido para que se sume aquí."));
+ // mayor demanda: piezas vendidas por producto (los colores se suman juntos)
+ const demanda={};
+ for(const o of v)for(const x of o.items||[]){const p=productoDe(x).p;if(p)demanda[p.nombre]=(demanda[p.nombre]||0)+(+x.cant||0)}
+ const orden=Object.entries(demanda).sort((a,b)=>b[1]-a[1]), tope=orden[0]?.[1];
+ const lideres=orden.filter(x=>x[1]===tope);
+ m.append(el("div","card",`<span class="note">Producto con mayor demanda</span>${tope?`<span class="big">${lideres.map(x=>esc(x[0])).join(", ")}</span><span class="note">${tope} ${tope===1?"pieza vendida":"piezas vendidas"}${lideres.length>1?" cada uno (empate)":""}</span>`:"<span>Aún no hay productos vendidos en este periodo.</span>"}`));
+ m.append(el("h3",null,"Ventas"));m.lastChild.style.margin="16px 0 8px";
+ const lista=el("div","stack");m.append(lista);
+ if(!v.length)lista.append(el("div","card","Marca un pedido como Vendido para que aparezca aquí."));
+ for(const o of [...v].sort((a,b)=>(b.entregado||b.creado)-(a.entregado||a.creado))){
+  const items=o.items||[], final=orderTotal({items,descuento:o.descuento});
+  const filas=items.map(x=>{const imp=lineTotal(x)*(100-(+o.descuento||0))/100,c=costoVenta(x);return `<tr><td>${esc(x.nombre)}</td><td>${+x.cant||0}</td><td>${money(imp)}</td><td>${c==null?"Sin costo":money(imp-c*(+x.cant||0))}</td></tr>`}).join("");
+  const card=el("div","card fold",`<details><summary><span><b>${esc(o.folio)}</b></span><b>${money(final)}</b></summary><div class="stack">
+   <div class="note">${esc(o.cliente?.nombre)} · ${esc(o.cliente?.tel)} · ${new Date(o.entregado||o.creado).toLocaleString("es-MX",{dateStyle:"medium",timeStyle:"short"})}${+o.descuento?` · Descuento ${+o.descuento}%`:""}</div>
+   <div class="scroll"><table><thead><tr><th>Producto o servicio</th><th>Cantidad</th><th>Venta</th><th>Margen bruto</th></tr></thead><tbody>${filas}</tbody></table></div></div></details>`);
+  recordar(card.querySelector("details"),"v"+o.id);lista.append(card);
+ }
  const f=el("div","card",`<h3>Gastos del negocio</h3><p class="note">Renta, luz, sueldos, impuestos y otros. Se restan para el margen neto.</p><div class="fields"><label>Concepto<input id="gc" maxlength="80"></label><label>Monto (MXN)<input id="gm" type="number" min="0" step="0.01"></label></div><button class="btn main">Agregar gasto</button><div class="stack"></div>`);
  f.style.marginTop="14px";m.append(f);
  f.querySelector(".btn").onclick=()=>{
